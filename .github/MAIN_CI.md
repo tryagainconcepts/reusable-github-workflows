@@ -32,6 +32,20 @@ the workflow filename does not need to be `main.yml`. Dispatch inputs use their
 defaults, so give any required inputs defaults that are appropriate for Main CI.
 Keep the job enabled for dispatch events on `main`.
 
+## Secret scanning
+
+The build job runs TruffleHog OSS before lint. The selected build runner needs
+Docker and jq. TruffleHog scans the commits introduced by a PR or push.
+A manual dispatch, including the dispatch
+after an automatic merge, scans the history reachable from the selected commit.
+Pushes whose previous commit is unavailable also scan the reachable history.
+Verified findings and findings whose verification returned an error fail the
+build job. A failed scan stops the workflow before lint, blocking automatic
+merges, releases, and deployments.
+Callers do not need to supply a TruffleHog token or change their workflow inputs.
+
+## Release and deployment triggers
+
 Deployment and release processing require a successful build on `main` and
 either a push or a workflow dispatch event. PR runs never deploy, including
 after an automatic merge. Dispatch runs cannot auto-merge, preventing a loop.

@@ -166,6 +166,40 @@ jobs:
     env:
       env_base64: ${{ secrets.env_base64 }}
     steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve scan range
+        if: >-
+          (github.event_name == 'pull_request' &&
+           github.event.pull_request.base.sha != github.event.pull_request.head.sha) ||
+          (github.event_name == 'push' && !github.event.deleted &&
+           github.event.before != github.event.after) ||
+          github.event_name == 'workflow_dispatch'
+        id: range
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # New branches and rewritten history can lack a reachable base.
+          # Scan all history reachable from the head in that case.
+          if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          fi
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Run TruffleHog
+        if: steps.range.outputs.head != ''
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        env:
+          env_base64: ''
+        with:
+          version: '3.100.1'
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
+          extra_args: --results=verified,unknown
       # Fail fast on a non-Conventional-Commit PR title. Squash-merges use the
       # PR title as the commit message. The main-only direct release job uses
       # Conventional Commits to calculate version bumps and release notes.
@@ -203,10 +237,6 @@ jobs:
                 `That's fine for non-release changes.`
               );
             }
-      - id: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: View context attributes
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
