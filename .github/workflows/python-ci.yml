@@ -184,6 +184,12 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          # A dispatched run (automerge or "Run workflow") has no event base.
+          # Earlier commits were scanned by their own PR and main runs, so
+          # only what the head commit added since its first parent is new.
+          if [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            BASE=$(git rev-parse -q --verify "${HEAD_SHA}^1" || true)
+          fi
           # New branches and rewritten history can lack a reachable base.
           # Scan all history reachable from the head in that case.
           if [ -n "$BASE" ] && git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
