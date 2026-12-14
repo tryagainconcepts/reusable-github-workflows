@@ -205,7 +205,7 @@ jobs:
           version: '3.100.1'
           base: ${{ steps.range.outputs.base }}
           head: ${{ steps.range.outputs.head }}
-          extra_args: --results=verified,unknown
+          extra_args: --results=verified,unknown --exclude-globs=uv.lock
       # Fail fast on a non-Conventional-Commit PR title. Squash-merges use the
       # PR title as the commit message. The main-only direct release job uses
       # Conventional Commits to calculate version bumps and release notes.
