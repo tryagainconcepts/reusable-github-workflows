@@ -73,6 +73,8 @@ on:
         required: false
       aws_secret:
         required: false
+      OP_ENVIRONMENT_ID:
+        required: false
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
       env_base64:
@@ -346,7 +348,7 @@ jobs:
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
           legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
           export-legacy: 'true'
       - name: run test
@@ -519,7 +521,7 @@ jobs:
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
           legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
           export-legacy: 'true'
       - name: install package
