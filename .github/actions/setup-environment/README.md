@@ -18,5 +18,9 @@ for all code in that job, including same-repository pull requests. Callers
 requiring a physical .env should migrate to process variables first.
 
 Without a token the action decodes the legacy file if supplied. Python CI
-also exports KEY=value lines. With neither secret the action does nothing.
+also exports KEY=value lines. For single-line legacy values, matching outer
+single or double quotes are removed for export and masking. Spaces inside the
+quotes are retained. No shell expansion or escape processing is performed.
+Unquoted values, the original file bytes and 1Password values stay unchanged.
+With neither secret the action does nothing.
 Runners need Python 3 and network access for the CLI installer and 1Password.

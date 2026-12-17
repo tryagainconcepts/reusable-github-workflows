@@ -44,6 +44,15 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.logs.getvalue(), "::add-mask::abc%25%0AINJECT=x\n")
         self.assertFalse(Path(".env").exists())
 
+    def test_quoted_op_value_remains_literal(self):
+        os.environ["OP_SERVICE_ACCOUNT_TOKEN"] = "fake"
+        with patch.object(subprocess, "check_output", return_value=(
+            b"""[{"name":"KEY","value":"'quoted'"}]"""
+        )):
+            load.main()
+        self.assertEqual(Path("env").read_text().splitlines()[1], "'quoted'")
+        self.assertEqual(self.logs.getvalue(), "::add-mask::'quoted'\n")
+
     def test_failed_op_does_not_downgrade(self):
         os.environ["OP_SERVICE_ACCOUNT_TOKEN"] = "fake"
         with patch.object(subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "op")):
@@ -63,6 +72,23 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(Path(".env").stat().st_mode & 0o777, 0o600)
         self.assertIn("wrote-file=true", Path("output").read_text())
         self.assertIn("\na=b\n", Path("env").read_text())
+        self.assertFalse(Path("executed").exists())
+
+    def test_legacy_quotes(self):
+        raw = (
+            b"URL='https://example.invalid/path?a=b'\n"
+            b'export TEXT = " a # b " \n'
+            b"EMPTY=''\nLITERAL='$(touch executed)'\n"
+            b"UNQUOTED=  a=b  \nOPEN='unmatched\n"
+        )
+        os.environ["LEGACY"] = base64.b64encode(raw).decode()
+        load.main()
+        self.assertEqual(Path(".env").read_bytes(), raw)
+        self.assertEqual(Path("env").read_text().splitlines()[1::3], [
+            "https://example.invalid/path?a=b", " a # b ", "", "$(touch executed)",
+            "  a=b  ", "'unmatched",
+        ])
+        self.assertIn("::add-mask::https://example.invalid/path?a=b\n", self.logs.getvalue())
         self.assertFalse(Path("executed").exists())
 
     def test_file_only(self):

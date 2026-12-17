@@ -47,6 +47,11 @@ def main():
             continue
         key = re.sub(r"^export\s+", "", key.strip())
         if export or re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key):
+            # The runner exports literal values, while dotenv removes outer quotes.
+            # Do not evaluate substitutions, escapes or shell expressions.
+            quoted = value.strip()
+            if len(quoted) >= 2 and quoted[0] in ("'", '"') and quoted[-1] == quoted[0]:
+                value = quoted[1:-1]
             publish(key, value, export)
 
     # Never follow a symlink from a caller checkout or truncate a hard link.
