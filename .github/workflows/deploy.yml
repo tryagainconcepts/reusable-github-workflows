@@ -46,6 +46,8 @@ on:
         required: false
       aws_secret:
         required: false
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
       env_base64:
         required: false
       pipy_registry_auth:
@@ -120,8 +122,6 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    env:
-      env_base64: ${{ secrets.env_base64 }}
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,9 +131,14 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: console.log(context)
-      - name: Setup ENV
-        if: ${{ env.env_base64 != '' }}
-        run: echo "$env_base64" | base64 -d > .env && source .env
+      - name: Load application environment
+        id: app_env
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
+        with:
+          token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
+          export-legacy: 'false'
       - name: print build context
         run: |
           echo "repository = $GH_REPOSITORY"
@@ -189,6 +194,10 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+      - name: Remove legacy environment file
+        if: always() && steps.app_env.outputs.wrote-file == 'true'
+        run: rm -f -- .env
+
       - name: Compose Slack commit summary
         if: always()
         env:

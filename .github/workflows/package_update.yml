@@ -61,6 +61,8 @@ on:
         required: false
       checkout_token:
         required: true
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
       env_base64:
         required: false
 
@@ -138,8 +140,6 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    env:
-      env_base64: ${{ secrets.env_base64 }}
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
@@ -151,9 +151,14 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: console.log(context)
-      - name: Setup ENV
-        if: ${{ env.env_base64 != '' }}
-        run: echo "$env_base64" | base64 -d > .env && source .env
+      - name: Load application environment
+        id: app_env
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
+        with:
+          token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
+          export-legacy: 'false'
       # uv provisions both itself and the Python interpreter on every runner
       # (hosted and self-hosted), so workflows never depend on the machine's Python.
       # Python version resolution: if pyproject.toml declares requires-python,
@@ -232,6 +237,10 @@ jobs:
       - name: format code
         run: |
           make format
+      - name: Remove legacy environment file
+        if: always() && steps.app_env.outputs.wrote-file == 'true'
+        run: rm -f -- .env
+
       - name: Create Pull Request
         id: cpr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3

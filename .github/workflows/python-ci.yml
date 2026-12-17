@@ -73,6 +73,8 @@ on:
         required: false
       aws_secret:
         required: false
+      OP_SERVICE_ACCOUNT_TOKEN:
+        required: false
       env_base64:
         required: false
 
@@ -163,8 +165,6 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    env:
-      env_base64: ${{ secrets.env_base64 }}
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,8 +199,6 @@ jobs:
       - name: Run TruffleHog
         if: steps.range.outputs.head != ''
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
-        env:
-          env_base64: ''
         with:
           version: '3.100.1'
           base: ${{ steps.range.outputs.base }}
@@ -343,13 +341,14 @@ jobs:
         # correct even when a self-hosted runner is targeted by custom labels
         # (Linux/X64) that don't contain the literal "self-hosted".
         if: inputs.setup_mongo && runner.environment != 'self-hosted'
-      - name: Setup ENV
-        run: |
-          echo "$env_base64" | base64 -d > .env
-          cut -d '=' -f 1 .env | sed '/^\s*$/d'
-          cat .env >> "$GITHUB_ENV"
-          source .env
-        if: ${{ env.env_base64 != '' }}
+      - name: Load application environment
+        id: app_env
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
+        with:
+          token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
+          export-legacy: 'true'
       - name: run test
         if: inputs.test_script
         run: |
@@ -359,6 +358,11 @@ jobs:
           ${{ inputs.test_script }}
         env:
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+
+      - name: Remove legacy environment file
+        if: always() && steps.app_env.outputs.wrote-file == 'true'
+        run: rm -f -- .env
+
 
   # Merge happens only after the whole build/test job above has finished green,
   # using GITHUB_TOKEN, then explicitly dispatch the caller on main.
@@ -482,8 +486,6 @@ jobs:
     if: >-
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
       needs.build-test-deploy.result == 'success' && needs.release-please.result == 'success'
-    env:
-      env_base64: ${{ secrets.env_base64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -512,13 +514,14 @@ jobs:
           # machines already keep a warm local uv cache, and round-tripping it
           # through the Actions cache would only add transfer time.
           enable-cache: ${{ runner.environment != 'self-hosted' }}
-      - name: Setup ENV
-        run: |
-          echo "$env_base64" | base64 -d > .env
-          cut -d '=' -f 1 .env | sed '/^\s*$/d'
-          cat .env >> "$GITHUB_ENV"
-          source .env
-        if: ${{ env.env_base64 != '' }}
+      - name: Load application environment
+        id: app_env
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
+        with:
+          token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
+          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
+          export-legacy: 'true'
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -549,6 +552,10 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.aws_key_id }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+
+      - name: Remove legacy environment file
+        if: always() && steps.app_env.outputs.wrote-file == 'true'
+        run: rm -f -- .env
 
   notify:
     # Cancel the same job from an older run on the same branch.
