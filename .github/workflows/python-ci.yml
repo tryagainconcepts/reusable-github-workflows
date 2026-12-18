@@ -77,6 +77,8 @@ on:
         required: false
       NOTIFICATION_API_URL:
         required: false
+      ANALYTICS_API_URL:
+        required: false
       CHAT_SERVICE_API_URL:
         required: false
       OP_ENVIRONMENT_ID:
@@ -368,6 +370,7 @@ jobs:
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
           PANCAKE_API_URL: ${{ secrets.PANCAKE_API_URL || env.PANCAKE_API_URL }}
           NOTIFICATION_API_URL: ${{ secrets.NOTIFICATION_API_URL || env.NOTIFICATION_API_URL }}
+          ANALYTICS_API_URL: ${{ secrets.ANALYTICS_API_URL || env.ANALYTICS_API_URL }}
           CHAT_SERVICE_API_URL: ${{ secrets.CHAT_SERVICE_API_URL || env.CHAT_SERVICE_API_URL }}
 
       - name: Remove legacy environment file

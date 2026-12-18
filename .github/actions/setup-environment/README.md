@@ -29,7 +29,7 @@ Runners need Python 3 and network access for the CLI installer and 1Password.
 
 ## Shared test service URLs
 
-In `python-ci.yml`, callers can forward `PANCAKE_API_URL`,
+In `python-ci.yml`, callers can forward `ANALYTICS_API_URL`, `PANCAKE_API_URL`,
 `NOTIFICATION_API_URL` and `CHAT_SERVICE_API_URL` individually as optional
 secrets. Restrict each organization secret to the repositories that test
 against that service. Use test accounts and sandbox notification delivery.
