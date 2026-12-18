@@ -34,7 +34,8 @@ In `python-ci.yml`, callers can forward `ANALYTICS_API_URL`, `PANCAKE_API_URL`,
 secrets. Restrict each organization secret to the repositories that test
 against that service. Use test accounts and sandbox notification delivery.
 
-The test step prefers forwarded values over existing environment values.
+The test step uses only the forwarded secrets for these four URLs.
+Each caller requires the URLs it consumes before starting tests.
 Callers map these to their application prefixes in `test_script`. For example,
 Enterprise passes `PANCAKE_API_URL: ${{ secrets.PANCAKE_API_URL }}` under
 the calling job's `secrets` and runs the following before its tests.
