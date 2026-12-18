@@ -1,15 +1,17 @@
 # Application environment
 
-For python-ci.yml, deploy.yml and package_update.yml, set the Actions variable
-`OP_ENVIRONMENT_ID` on the caller repository or its organization. Restrict
-the variable and service account secret to the intended repositories.
-Add these entries to the calling job's existing secrets mapping.
+For `python-ci.yml` and `deploy.yml`, add both secrets to the calling job.
+Restrict access to the intended repositories.
 
 ```yaml
 secrets:
   OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-  env_base64: ${{ secrets.ENV_BASE64 }}
+  OP_ENVIRONMENT_ID: ${{ secrets.OP_ENVIRONMENT_ID }}
 ```
+
+If the ID secret is absent or empty, both workflows use the caller's
+`OP_ENVIRONMENT_ID` Actions variable. For `package_update.yml`, set that
+variable and forward only the service account token for 1Password.
 
 A forwarded token selects 1Password. Missing ID or failed reads stop the job.
 The action masks values and exports the entire Environment through GITHUB_ENV
