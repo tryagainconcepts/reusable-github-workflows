@@ -159,9 +159,8 @@ jobs:
           fi
 
   build-test-deploy:
-    # Job id/name kept for rulesets that require this status check; it now only
-    # builds and tests — merge and deploy live in the jobs below.
-    name: Build Test and Deploy
+    # Keep the job ID stable for downstream needs references.
+    name: Build and Test
     # A newer push to the same ref supersedes this build; cancel the older run
     # instead of paying for both. This applies on main too, so an intermediate
     # commit's run (and its deploy/release) can be cancelled by a newer push --
