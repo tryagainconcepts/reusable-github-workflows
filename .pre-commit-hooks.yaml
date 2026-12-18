@@ -1,0 +1,6 @@
+- id: check-env
+  name: Check dotenv filenames and empty examples
+  entry: .github/actions/check-env/check_env.py
+  language: script
+  files: '(?i)(^|/)\.env(?:\.[^/]*)?$'
+  types: []

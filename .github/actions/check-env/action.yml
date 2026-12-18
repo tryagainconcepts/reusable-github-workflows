@@ -1,0 +1,9 @@
+name: Check tracked dotenv files
+description: Reject private dotenv files and values in dotenv examples.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python3 -I "$ACTION_PATH/check_env.py"
