@@ -1,0 +1,14 @@
+name: Dotenv policy
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check-env:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/check-env
+      - name: Test dotenv policy
+        run: python3 -m unittest discover -s .github/actions/check-env

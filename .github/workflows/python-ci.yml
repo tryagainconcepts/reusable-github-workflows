@@ -183,6 +183,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check tracked dotenv files
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/check-env@d3608071a6593c2604b5551773a646489fa9030e
       - name: Resolve scan range
         if: >-
           (github.event_name == 'pull_request' &&

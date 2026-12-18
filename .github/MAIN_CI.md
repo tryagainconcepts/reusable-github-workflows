@@ -90,3 +90,36 @@ for dependency compatibility, but is displayed as **Direct release on main**.
 If a run fails after pushing the commit/tag but before creating the GitHub
 Release, dispatch Main CI on that release commit to retry GitHub Release
 creation. Existing GitHub Releases are left intact.
+
+## Dotenv policy
+
+The reusable Python build checks the caller's entire Git index immediately
+after checkout on every build, including main. It also checks existing tracked
+files. Ignored, untracked local settings are outside the scan. Keep actual
+values in 1Password or the caller's secret store.
+
+Only regular UTF-8 files named `.env.example` or `.env.<name>.example` are
+allowed, including in subdirectories. Use empty assignments, blank lines and
+full-line comments. Do not put secrets in comments.
+
+```dotenv
+# Service settings
+API_KEY=
+PORT=
+```
+
+Defaults, placeholders, quotes, variable references and inline comments after
+the equals sign are rejected. Remove private files from tracking with
+`git rm --cached -- path/to/.env.test` and add them to the caller's ignore
+rules. Rotate exposed credentials separately.
+
+For local enforcement, copy the `check-env` repository block from the
+[shared configuration](../.pre-commit-config.yaml) into the caller's
+`.pre-commit-config.yaml`, or refresh the shared config with
+`make config-develop` if the caller uses the shared Make targets.
+Run `uvx pre-commit install`, then `uvx pre-commit run check-env --all-files`.
+Normal commits check staged contents only. The CI check runs independently
+of the caller's hook installation.
+
+The hook and composite action share one checker. When updating it, commit
+the implementation first and pin both consumers to that commit.

@@ -4,6 +4,10 @@ minimum_pre_commit_version: '3.7.0'
 # A hard-coded `python3.14` requires an executable of that exact name on
 # PATH, which uv-managed interpreters are not.
 repos:
+  - repo: https://github.com/tryagainconcepts/reusable-github-workflows
+    rev: d3608071a6593c2604b5551773a646489fa9030e
+    hooks:
+      - id: check-env
   - repo: 'https://github.com/pre-commit/pre-commit-hooks'
     rev: v6.0.0
     hooks:
