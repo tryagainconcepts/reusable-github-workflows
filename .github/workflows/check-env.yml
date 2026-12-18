@@ -1,4 +1,4 @@
-name: Dotenv policy
+name: Credential policy
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -12,3 +12,18 @@ jobs:
       - uses: ./.github/actions/check-env
       - name: Test dotenv policy
         run: python3 -m unittest discover -s .github/actions/check-env
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan commits with shared rules
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@9da2a5628bbb54fc12da5fdcdcc08bfda33449a2
+        with:
+          base: ${{ github.event.pull_request.base.sha || github.event.before }}
+          head: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Exercise scanner with synthetic credentials
+        run: python3 -m unittest discover -s .github/actions/gitleaks

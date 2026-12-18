@@ -210,6 +210,12 @@ jobs:
             echo "base=$BASE" >> "$GITHUB_OUTPUT"
           fi
           echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Scan commit range with Gitleaks
+        if: steps.range.outputs.head != ''
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@9da2a5628bbb54fc12da5fdcdcc08bfda33449a2
+        with:
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
       - name: Run TruffleHog natively on macOS
         if: steps.range.outputs.head != '' && runner.os == 'macOS'
         shell: bash

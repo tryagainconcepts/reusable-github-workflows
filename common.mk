@@ -68,7 +68,7 @@ config-test: ## Install locked dependencies with all extras.
 config-develop: config-test ## Install development tools, hooks, and the latest shared config.
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.pre-commit-config.yaml
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/common.mk
-	uvx pre-commit install
+	uvx pre-commit install --hook-type pre-commit --hook-type pre-push
 
 release-s3: clean ## Build and upload the package to the private S3 index.
 	uv build

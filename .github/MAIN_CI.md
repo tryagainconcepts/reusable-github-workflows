@@ -123,3 +123,43 @@ of the caller's hook installation.
 
 The hook and composite action share one checker. When updating it, commit
 the implementation first and pin both consumers to that commit.
+
+## Gitleaks
+
+The shared Python workflow runs the pinned Gitleaks CLI before TruffleHog,
+using the same base and head commits. This includes intermediate commits.
+If the range resolver has no usable base, it scans reachable history.
+The deployment job depends on the build passing. Configure the caller's
+build as a required check to block merges after a failure.
+
+For local checks, refresh the shared config with `make config-develop`
+if the caller uses the shared Make targets. For a customized config, copy
+the top-level hook settings and the first repository block from
+[the shared config](../.pre-commit-config.yaml). Install both Git hooks:
+
+```sh
+uvx pre-commit install --hook-type pre-commit --hook-type pre-push
+uvx pre-commit run gitleaks-staged
+uvx pre-commit run gitleaks-outgoing --hook-stage pre-push --from-ref origin/main --to-ref HEAD
+```
+
+The commit hook scans the staged diff. The push hook uses the outgoing
+range provided by pre-commit. Push one ref at a time because pre-commit
+only supplies one range per push. With no base, the hook scans the local
+branch's history. Local hooks can be bypassed. CI runs after a push and
+cannot prevent exposure on the remote.
+
+The [shared policy](actions/gitleaks/gitleaks.toml) extends the built-in
+provider rules with credential-bearing URLs (including notebook output),
+literal Basic headers, service credentials and high-entropy token assignments.
+The scan is offline after the initial checksum-verified download from GitHub
+Releases. It requires Python 3, Git and curl on Linux or macOS (x64 or ARM64).
+The cached archive is verified on each use. Findings show only the file,
+line, rule and commit. Local ignore files and inline allow comments do not
+disable the shared rules. Use synthetic fixtures assembled at runtime when
+testing credential handling.
+
+Remove flagged values from every affected commit before pushing. Rotate
+credentials if they have reached a remote or been shared elsewhere.
+When changing the scanner or policy, publish the implementation commit
+first, then update the pinned hook and action references together.
