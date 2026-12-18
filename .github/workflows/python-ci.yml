@@ -35,6 +35,11 @@ on:
         type: string
         required: false
         default: ""
+      deploy-runs-on:
+        description: Runner label for deployment and package publishing. Defaults to the build runner selection.
+        type: string
+        required: false
+        default: ""
       timeout-minutes:
         description: "Timeout (minutes) applied to each job in this workflow"
         type: number
@@ -477,10 +482,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-release
       cancel-in-progress: true
     name: Deploy
-    # Same runner selection as build-test-deploy: pick-runner's choice
-    # (caller's explicit runs-on respected as-is; otherwise self-hosted with
-    # fallback to ubuntu-latest when none is idle).
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Publish/deploy only from Main CI after its build and release processing.
     # !cancelled() allows the automerge dependency to be skipped on main.
