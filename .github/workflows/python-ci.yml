@@ -35,6 +35,11 @@ on:
         type: string
         required: false
         default: ""
+      deploy-runs-on:
+        description: Runner label for deployment and package publishing. Defaults to the build runner selection.
+        type: string
+        required: false
+        default: ""
       timeout-minutes:
         description: "Timeout (minutes) applied to each job in this workflow"
         type: number
@@ -162,9 +167,8 @@ jobs:
           fi
 
   build-test-deploy:
-    # Job id/name kept for rulesets that require this status check; it now only
-    # builds and tests — merge and deploy live in the jobs below.
-    name: Build Test and Deploy
+    # Keep the job ID stable for downstream needs references.
+    name: Build and Test
     # A newer push to the same ref supersedes this build; cancel the older run
     # instead of paying for both. This applies on main too, so an intermediate
     # commit's run (and its deploy/release) can be cancelled by a newer push --
@@ -206,8 +210,31 @@ jobs:
             echo "base=$BASE" >> "$GITHUB_OUTPUT"
           fi
           echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+      - name: Run TruffleHog natively on macOS
+        if: steps.range.outputs.head != '' && runner.os == 'macOS'
+        shell: bash
+        env:
+          BASE: ${{ steps.range.outputs.base }}
+          HEAD_SHA: ${{ steps.range.outputs.head }}
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            arm64) arch=arm64; digest=baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000 ;;
+            x86_64) arch=amd64; digest=928cb350c72861077e1e05cca1570513418c54ad22a4fd61141f9fc97634c62f ;;
+            *) echo "::error::Unsupported macOS architecture"; exit 1 ;;
+          esac
+          dir=$(mktemp -d "$RUNNER_TEMP/trufflehog.XXXXXXXX")
+          trap 'rm -rf "$dir"' EXIT
+          version=3.100.1
+          curl -fsSL --retry 3 -o "$dir/archive.tgz" \
+            "https://github.com/trufflesecurity/trufflehog/releases/download/v$version/trufflehog_${version}_darwin_${arch}.tar.gz"
+          (cd "$dir" && echo "$digest  archive.tgz" | shasum -a 256 -c - && tar -xzf archive.tgz trufflehog)
+          args=(--branch "$HEAD_SHA")
+          if [[ -n "$BASE" ]]; then args+=(--since-commit "$BASE"); fi
+          "$dir/trufflehog" git "file://$GITHUB_WORKSPACE" "${args[@]}" \
+            --fail --no-update --github-actions --results=verified,unknown --exclude-globs=uv.lock
       - name: Run TruffleHog
-        if: steps.range.outputs.head != ''
+        if: steps.range.outputs.head != '' && runner.os != 'macOS'
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           version: '3.100.1'
@@ -489,10 +516,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-release
       cancel-in-progress: true
     name: Deploy
-    # Same runner selection as build-test-deploy: pick-runner's choice
-    # (caller's explicit runs-on respected as-is; otherwise self-hosted with
-    # fallback to ubuntu-latest when none is idle).
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Publish/deploy only from Main CI after its build and release processing.
     # !cancelled() allows the automerge dependency to be skipped on main.
