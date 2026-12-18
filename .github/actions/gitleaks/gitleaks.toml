@@ -1,0 +1,30 @@
+title = "Detalytics shared secret policy"
+
+[extend]
+useDefault = true
+
+# Include escaped JSON in notebook outputs, comments and URL-encoded passwords.
+[[rules]]
+id = "url-userinfo"
+description = "Embedded password in a service or database URL"
+regex = '''(?i)\b(?:https?|mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis[s]?|amqps?|ftp|git\+https):\\?/\\?/[^/\s"'<>:]*:([^/\s"'<>$%{\\][^/\s"'<>\\]{3,}|%[0-9a-f]{2}[^/\s"'<>\\]+)@[a-z0-9\[]'''
+secretGroup = 1
+
+[[rules]]
+id = "internal-basic-auth"
+description = "Basic Auth header with literal credentials"
+regex = '''(?i)\b(?:proxy-)?authorization[\\'"\s]*[:=][\\'"\s]*basic[ \t]+([a-z0-9+/]{8,}={0,2})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "service-credential"
+description = "Literal application credential"
+regex = '''(?i)\b(?:[a-z0-9]+_)*(?:basic_auth(?:_token)?|score_access_token|api_key|secret_key|access_token|client_secret|password)(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?([a-z0-9_+!@.:-][a-z0-9_+!@./:=-]{7,})(?:[\s\\'",;}\]]|$)'''
+secretGroup = 1
+
+[[rules]]
+id = "high-entropy-secret"
+description = "Random-looking assigned token, key or secret"
+regex = '''(?i)\b[a-z0-9_-]*(?:token|secret|apikey|password|passwd|credential|authkey)(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?([a-z0-9_+./=-]{20,})'''
+entropy = 3.7
+secretGroup = 1

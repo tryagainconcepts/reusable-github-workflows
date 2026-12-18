@@ -4,3 +4,19 @@
   language: script
   files: '(?i)(^|/)\.env(?:\.[^/]*)?$'
   types: []
+
+- id: gitleaks-staged
+  name: Gitleaks staged changes
+  entry: .github/actions/gitleaks/scan.py staged
+  language: script
+  stages: [pre-commit]
+  pass_filenames: false
+  always_run: true
+
+- id: gitleaks-outgoing
+  name: Gitleaks outgoing commits
+  entry: .github/actions/gitleaks/scan.py push
+  language: script
+  stages: [pre-push]
+  pass_filenames: false
+  always_run: true
