@@ -50,8 +50,6 @@ on:
         required: false
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
-      env_base64:
-        required: false
       pipy_registry_auth:
         required: false
 
@@ -134,13 +132,10 @@ jobs:
         with:
           script: console.log(context)
       - name: Load application environment
-        id: app_env
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
-          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
-          export-legacy: 'false'
       - name: print build context
         run: |
           echo "repository = $GH_REPOSITORY"
@@ -196,10 +191,6 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
-      - name: Remove legacy environment file
-        if: always() && steps.app_env.outputs.wrote-file == 'true'
-        run: rm -f -- .env
-
       - name: Compose Slack commit summary
         if: always()
         env:

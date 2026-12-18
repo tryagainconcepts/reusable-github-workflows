@@ -63,8 +63,6 @@ on:
         required: true
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
-      env_base64:
-        required: false
 
 # Opens an automated PR; needs write on contents + pull-requests.
 permissions:
@@ -152,13 +150,10 @@ jobs:
         with:
           script: console.log(context)
       - name: Load application environment
-        id: app_env
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           environment-id: ${{ vars.OP_ENVIRONMENT_ID }}
-          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
-          export-legacy: 'false'
       # uv provisions both itself and the Python interpreter on every runner
       # (hosted and self-hosted), so workflows never depend on the machine's Python.
       # Python version resolution: if pyproject.toml declares requires-python,
@@ -237,10 +232,6 @@ jobs:
       - name: format code
         run: |
           make format
-      - name: Remove legacy environment file
-        if: always() && steps.app_env.outputs.wrote-file == 'true'
-        run: rm -f -- .env
-
       - name: Create Pull Request
         id: cpr
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3

@@ -13,19 +13,12 @@ If the ID secret is absent or empty, both workflows use the caller's
 `OP_ENVIRONMENT_ID` Actions variable. For `package_update.yml`, set that
 variable and forward only the service account token for 1Password.
 
-A forwarded token selects 1Password. Missing ID or failed reads stop the job.
-The action masks values and exports the entire Environment through GITHUB_ENV
-for subsequent steps, without creating a file. Only use an Environment safe
-for all code in that job, including same-repository pull requests. Callers
-requiring a physical .env should migrate to process variables first.
-
-Without a token the action decodes the legacy file if supplied. Python CI
-also exports KEY=value lines. For single-line legacy values, matching outer
-single or double quotes are removed for export and masking. Spaces inside the
-quotes are retained. No shell expansion or escape processing is performed.
-Unquoted values, the original file bytes and 1Password values stay unchanged.
-With neither secret the action does nothing.
-Runners need Python 3 and network access for the CLI installer and 1Password.
+Without a token, the action skips setup. A token requires an Environment ID.
+A missing ID or failed read stops the job. The action masks values and exports
+them unchanged through `GITHUB_ENV`. It never creates or removes a `.env` file.
+Use an Environment safe for all subsequent steps, including code from
+same-repository pull requests. Runners need Python 3 and network access
+for the CLI installer and 1Password.
 
 ## Shared test service URLs
 

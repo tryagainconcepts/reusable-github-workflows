@@ -90,8 +90,6 @@ on:
         required: false
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
-      env_base64:
-        required: false
 
 # Least-privilege token: only what the jobs below actually need
 # (automerge + tag/changelog commits need write; everything else read).
@@ -379,13 +377,10 @@ jobs:
         # (Linux/X64) that don't contain the literal "self-hosted".
         if: inputs.setup_mongo && runner.environment != 'self-hosted'
       - name: Load application environment
-        id: app_env
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
-          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
-          export-legacy: 'true'
       - name: run test
         if: inputs.test_script
         run: |
@@ -399,10 +394,6 @@ jobs:
           NOTIFICATION_API_URL: ${{ secrets.NOTIFICATION_API_URL }}
           ANALYTICS_API_URL: ${{ secrets.ANALYTICS_API_URL }}
           CHAT_SERVICE_API_URL: ${{ secrets.CHAT_SERVICE_API_URL }}
-
-      - name: Remove legacy environment file
-        if: always() && steps.app_env.outputs.wrote-file == 'true'
-        run: rm -f -- .env
 
 
   # Merge happens only after the whole build/test job above has finished green,
@@ -553,13 +544,10 @@ jobs:
           # through the Actions cache would only add transfer time.
           enable-cache: ${{ runner.environment != 'self-hosted' }}
       - name: Load application environment
-        id: app_env
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/setup-environment@main
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
-          legacy: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN == '' && secrets.env_base64 || '' }}
-          export-legacy: 'true'
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -590,10 +578,6 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.aws_key_id }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
-
-      - name: Remove legacy environment file
-        if: always() && steps.app_env.outputs.wrote-file == 'true'
-        run: rm -f -- .env
 
   notify:
     # Cancel the same job from an older run on the same branch.

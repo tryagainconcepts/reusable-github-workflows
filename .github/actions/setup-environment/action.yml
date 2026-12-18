@@ -1,5 +1,5 @@
 name: Load application environment
-description: Prefer a 1Password Environment and support legacy dotenv callers.
+description: Export a 1Password Environment to subsequent steps.
 inputs:
   token:
     description: 1Password service account token
@@ -7,16 +7,6 @@ inputs:
   environment-id:
     description: 1Password Environment ID
     required: false
-  legacy:
-    description: Base64-encoded dotenv file
-    required: false
-  export-legacy:
-    description: Also export legacy assignments to subsequent steps
-    default: 'false'
-outputs:
-  wrote-file:
-    description: Whether the caller needs to clean up .env
-    value: ${{ steps.load.outputs.wrote-file }}
 runs:
   using: composite
   steps:
@@ -24,12 +14,10 @@ runs:
       if: inputs.token != ''
       with:
         version: '2.43.0'
-    - id: load
-      if: inputs.token != '' || inputs.legacy != ''
+    - name: Export environment variables
+      if: inputs.token != ''
       shell: bash
       env:
         OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.token }}
         OP_ENVIRONMENT_ID: ${{ inputs.environment-id }}
-        LEGACY: ${{ inputs.legacy }}
-        EXPORT_LEGACY: ${{ inputs.export-legacy }}
       run: python3 -I "$GITHUB_ACTION_PATH/load.py"
