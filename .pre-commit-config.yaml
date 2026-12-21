@@ -7,7 +7,7 @@ default_stages: [pre-commit]
 # PATH, which uv-managed interpreters are not.
 repos:
   - repo: https://github.com/tryagainconcepts/reusable-github-workflows
-    rev: 9da2a5628bbb54fc12da5fdcdcc08bfda33449a2
+    rev: 8d79ba35987941fa908d7fb0b7d32dc4a0a8bf5e
     hooks:
       - id: check-env
       - id: gitleaks-staged
@@ -34,12 +34,12 @@ repos:
           - '--no-ensure-ascii'
         exclude: '(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Pipfile\.lock|poetry\.lock|composer\.lock)$'
   - repo: https://github.com/trufflesecurity/trufflehog
-    rev: v3.100.1
+    rev: v3.100.2
     hooks:
       - id: trufflehog
   - repo: https://github.com/astral-sh/ruff-pre-commit
     # Ruff version.
-    rev: v0.17.7
+    rev: v0.17.8
     hooks:
     # Run the linter.
       - id: ruff-check
