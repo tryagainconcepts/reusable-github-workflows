@@ -349,16 +349,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Keep local installs unchanged. SKIP still builds Go hook environments.
-          config=$(mktemp "$RUNNER_TEMP/pre-commit.XXXXXXXX")
-          uv run --no-project --with pyyaml python - "$config" <<'PYTHON'
-          import sys
+          # make test can invoke pre-commit again without --config. Update the
+          # CI checkout's default config so every invocation uses the binary.
+          uv run --no-project --with pyyaml python - <<'PYTHON'
           from pathlib import Path
           import yaml
 
-          config = yaml.safe_load(Path(".pre-commit-config.yaml").read_text())
+          path = Path(".pre-commit-config.yaml")
+          config = yaml.safe_load(path.read_text())
+          changed = False
           for repo in config["repos"]:
               if repo["repo"].removesuffix(".git") == "https://github.com/trufflesecurity/trufflehog":
+                  changed = True
                   repo["repo"] = "local"
                   del repo["rev"]
                   for hook in repo["hooks"]:
@@ -371,9 +373,10 @@ jobs:
                           "trufflehog git file://. --since-commit HEAD --results=verified "
                           "--fail --trust-local-git-config --no-update"
                       )
-          Path(sys.argv[1]).write_text(yaml.safe_dump(config))
+          if changed:
+              path.write_text(yaml.safe_dump(config))
           PYTHON
-          uvx pre-commit run --config "$config" --show-diff-on-failure --color=always --all-files
+          uvx pre-commit run --show-diff-on-failure --color=always --all-files
         env:
           UV_PYTHON: ${{ inputs.python_version }}
       - name: install package
