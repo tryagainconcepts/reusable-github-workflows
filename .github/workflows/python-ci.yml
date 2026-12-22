@@ -216,37 +216,37 @@ jobs:
         with:
           base: ${{ steps.range.outputs.base }}
           head: ${{ steps.range.outputs.head }}
-      - name: Run TruffleHog natively on macOS
-        if: steps.range.outputs.head != '' && runner.os == 'macOS'
+      - name: Install verified TruffleHog binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.100.2
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            macOS-ARM64) target=darwin_arm64; digest=a80f1a5414c21d37ca9d3a02db71f5a104e6e0107e2214caed75136475a8786c ;;
+            macOS-X64)   target=darwin_amd64; digest=abd5a73baabf48339625fcda60c460db47947614248ef6042e21fa48498cb0fe ;;
+            Linux-ARM64) target=linux_arm64; digest=50c31206b9a4e8db118b673af3085d5b4d326d73e472219232724bf0a2685a63 ;;
+            Linux-X64)   target=linux_amd64; digest=95768c11ecada399e88df145e9ea00fee3a83f473a63498892b492b168b06ee6 ;;
+            *) echo "::error::Unsupported runner: $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+          esac
+          dir=$(mktemp -d "$RUNNER_TEMP/trufflehog.XXXXXXXX")
+          curl -fsSL --retry 3 -o "$dir/archive.tgz" \
+            "https://github.com/trufflesecurity/trufflehog/releases/download/v$version/trufflehog_${version}_${target}.tar.gz"
+          cd "$dir"
+          echo "$digest  archive.tgz" | shasum -a 256 -c -
+          tar -xzf archive.tgz trufflehog
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Scan commit range with TruffleHog
+        if: steps.range.outputs.head != ''
         shell: bash
         env:
           BASE: ${{ steps.range.outputs.base }}
           HEAD_SHA: ${{ steps.range.outputs.head }}
         run: |
           set -euo pipefail
-          case "$(uname -m)" in
-            arm64) arch=arm64; digest=baf7600403c029adcaabbc7efd262c5e26b7c654fb88d7334eb56682aaa2f000 ;;
-            x86_64) arch=amd64; digest=928cb350c72861077e1e05cca1570513418c54ad22a4fd61141f9fc97634c62f ;;
-            *) echo "::error::Unsupported macOS architecture"; exit 1 ;;
-          esac
-          dir=$(mktemp -d "$RUNNER_TEMP/trufflehog.XXXXXXXX")
-          trap 'rm -rf "$dir"' EXIT
-          version=3.100.1
-          curl -fsSL --retry 3 -o "$dir/archive.tgz" \
-            "https://github.com/trufflesecurity/trufflehog/releases/download/v$version/trufflehog_${version}_darwin_${arch}.tar.gz"
-          (cd "$dir" && echo "$digest  archive.tgz" | shasum -a 256 -c - && tar -xzf archive.tgz trufflehog)
           args=(--branch "$HEAD_SHA")
           if [[ -n "$BASE" ]]; then args+=(--since-commit "$BASE"); fi
-          "$dir/trufflehog" git "file://$GITHUB_WORKSPACE" "${args[@]}" \
+          trufflehog git "file://$GITHUB_WORKSPACE" "${args[@]}" \
             --fail --no-update --github-actions --results=verified,unknown --exclude-globs=uv.lock
-      - name: Run TruffleHog
-        if: steps.range.outputs.head != '' && runner.os != 'macOS'
-        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
-        with:
-          version: '3.100.1'
-          base: ${{ steps.range.outputs.base }}
-          head: ${{ steps.range.outputs.head }}
-          extra_args: --results=verified,unknown --exclude-globs=uv.lock
       # Fail fast on a non-Conventional-Commit PR title. Squash-merges use the
       # PR title as the commit message. The main-only direct release job uses
       # Conventional Commits to calculate version bumps and release notes.
@@ -346,7 +346,34 @@ jobs:
           echo github ref: ${{ github.ref }}
       # pre-commit/action is maintenance-only; run pre-commit directly via uvx instead.
       - name: Run pre-commit
-        run: uvx pre-commit run --show-diff-on-failure --color=always --all-files
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep local installs unchanged. SKIP still builds Go hook environments.
+          config=$(mktemp "$RUNNER_TEMP/pre-commit.XXXXXXXX")
+          uv run --no-project --with pyyaml python - "$config" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          import yaml
+
+          config = yaml.safe_load(Path(".pre-commit-config.yaml").read_text())
+          for repo in config["repos"]:
+              if repo["repo"].removesuffix(".git") == "https://github.com/trufflesecurity/trufflehog":
+                  repo["repo"] = "local"
+                  del repo["rev"]
+                  for hook in repo["hooks"]:
+                      if hook["id"] != "trufflehog":
+                          raise ValueError("Unexpected TruffleHog hook")
+                      hook.setdefault("name", "TruffleHog")
+                      hook.setdefault("pass_filenames", False)
+                      hook["language"] = "system"
+                      hook["entry"] = (
+                          "trufflehog git file://. --since-commit HEAD --results=verified "
+                          "--fail --trust-local-git-config --no-update"
+                      )
+          Path(sys.argv[1]).write_text(yaml.safe_dump(config))
+          PYTHON
+          uvx pre-commit run --config "$config" --show-diff-on-failure --color=always --all-files
         env:
           UV_PYTHON: ${{ inputs.python_version }}
       - name: install package
