@@ -216,37 +216,14 @@ jobs:
         with:
           base: ${{ steps.range.outputs.base }}
           head: ${{ steps.range.outputs.head }}
-      - name: Install verified TruffleHog binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=3.100.2
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            macOS-ARM64) target=darwin_arm64; digest=a80f1a5414c21d37ca9d3a02db71f5a104e6e0107e2214caed75136475a8786c ;;
-            macOS-X64)   target=darwin_amd64; digest=abd5a73baabf48339625fcda60c460db47947614248ef6042e21fa48498cb0fe ;;
-            Linux-ARM64) target=linux_arm64; digest=50c31206b9a4e8db118b673af3085d5b4d326d73e472219232724bf0a2685a63 ;;
-            Linux-X64)   target=linux_amd64; digest=95768c11ecada399e88df145e9ea00fee3a83f473a63498892b492b168b06ee6 ;;
-            *) echo "::error::Unsupported runner: $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
-          esac
-          dir=$(mktemp -d "$RUNNER_TEMP/trufflehog.XXXXXXXX")
-          curl -fsSL --retry 3 -o "$dir/archive.tgz" \
-            "https://github.com/trufflesecurity/trufflehog/releases/download/v$version/trufflehog_${version}_${target}.tar.gz"
-          cd "$dir"
-          echo "$digest  archive.tgz" | shasum -a 256 -c -
-          tar -xzf archive.tgz trufflehog
-          echo "$dir" >> "$GITHUB_PATH"
       - name: Scan commit range with TruffleHog
         if: steps.range.outputs.head != ''
-        shell: bash
-        env:
-          BASE: ${{ steps.range.outputs.base }}
-          HEAD_SHA: ${{ steps.range.outputs.head }}
-        run: |
-          set -euo pipefail
-          args=(--branch "$HEAD_SHA")
-          if [[ -n "$BASE" ]]; then args+=(--since-commit "$BASE"); fi
-          trufflehog git "file://$GITHUB_WORKSPACE" "${args[@]}" \
-            --fail --no-update --github-actions --results=verified,unknown --exclude-globs=uv.lock
+        uses: trufflesecurity/trufflehog@1b6c76a75e7c73c7b84fab503cc15fe4d3b1a821 # v3.100.2
+        with:
+          version: 3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332
+          base: ${{ steps.range.outputs.base }}
+          head: ${{ steps.range.outputs.head }}
+          extra_args: --results=verified,unknown --exclude-globs=uv.lock
       # Fail fast on a non-Conventional-Commit PR title. Squash-merges use the
       # PR title as the commit message. The main-only direct release job uses
       # Conventional Commits to calculate version bumps and release notes.
@@ -350,7 +327,7 @@ jobs:
         run: |
           set -euo pipefail
           # make test can invoke pre-commit again without --config. Update the
-          # CI checkout's default config so every invocation uses the binary.
+          # CI checkout's default config so every invocation uses the pinned Docker image.
           uv run --no-project --with pyyaml python - <<'PYTHON'
           from pathlib import Path
           import yaml
@@ -368,9 +345,10 @@ jobs:
                           raise ValueError("Unexpected TruffleHog hook")
                       hook.setdefault("name", "TruffleHog")
                       hook.setdefault("pass_filenames", False)
-                      hook["language"] = "system"
+                      hook["language"] = "docker_image"
                       hook["entry"] = (
-                          "trufflehog git file://. --since-commit HEAD --results=verified "
+                          "-e HOME=/tmp ghcr.io/trufflesecurity/trufflehog:3.100.2@sha256:95a65156437eb1a8c5504806f2cea2052a2d0ca08d105a44eae22017fe979332 "
+                          "git file://. --since-commit HEAD --results=verified "
                           "--fail --trust-local-git-config --no-update"
                       )
           if changed:
