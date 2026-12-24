@@ -212,7 +212,7 @@ jobs:
           echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - name: Scan commit range with Gitleaks
         if: steps.range.outputs.head != ''
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@9da2a5628bbb54fc12da5fdcdcc08bfda33449a2
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@6868698603cf38e22e5217a2f289299a70872050
         with:
           base: ${{ steps.range.outputs.base }}
           head: ${{ steps.range.outputs.head }}
