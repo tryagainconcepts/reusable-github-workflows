@@ -86,7 +86,8 @@ class SecretScan(unittest.TestCase):
             + "$"
             + "{PASSWORD}@host\nSECRET_KEY=os.getenv('K')\nTOKEN="
             + "$"
-            + "{{ secrets.TOKEN }}",
+            + "{{ secrets.TOKEN }}\n"
+            + "include_refresh_token=self.INCLUDE_NEW_REFRESH_TOKEN",
         )
         (self.root / "local").write_text(URL)
         self.scan("staged")

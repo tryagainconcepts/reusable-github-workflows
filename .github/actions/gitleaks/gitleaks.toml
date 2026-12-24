@@ -28,3 +28,13 @@ description = "Random-looking assigned token, key or secret"
 regex = '''(?i)\b[a-z0-9_-]*(?:token|secret|apikey|password|passwd|credential|authkey)(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?([a-z0-9_+./=-]{20,})'''
 entropy = 3.7
 secretGroup = 1
+
+[[rules.allowlists]]
+description = "Ignore code identifiers and attribute references"
+regexTarget = "secret"
+regexes = [
+  '''^(?:[a-zA-Z_][a-zA-Z0-9_]*\.)+[A-Z_][A-Z0-9_]*$''',
+  '''^(?:[a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$''',
+  '''^[A-Z][A-Z0-9_]+$''',
+  '''^[a-z][a-z0-9_]+$''',
+]
