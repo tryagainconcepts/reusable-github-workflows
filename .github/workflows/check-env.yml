@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scan commits with shared rules
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@6868698603cf38e22e5217a2f289299a70872050
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/gitleaks@48c15f90115153e5bef4dea45d7f4279c344beb3
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.before }}
           head: ${{ github.event.pull_request.head.sha || github.sha }}
