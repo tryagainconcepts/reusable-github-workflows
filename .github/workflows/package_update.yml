@@ -179,11 +179,18 @@ jobs:
           # machines already keep a warm local uv cache, and round-tripping it
           # through the Actions cache would only add transfer time.
           enable-cache: ${{ runner.environment != 'self-hosted' }}
+      # -f makes an HTTP error fail the step; without it curl saves the error page
+      # as the file. Replace the repo's copies only once both downloads succeed.
       - name: Pull pre-commit config
+        id: shared-config
         run: |
-          curl -O https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.pre-commit-config.yaml
-          curl -O https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/common.mk
+          base=https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main
+          for file in .pre-commit-config.yaml common.mk; do
+            curl -fsSL --retry 5 --max-time 60 -o "$RUNNER_TEMP/$file" "$base/$file"
+          done
+          mv "$RUNNER_TEMP/.pre-commit-config.yaml" "$RUNNER_TEMP/common.mk" .
       - name: install package
+        id: upgrade
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
           # Mask the split halves so they can't surface in logs (the combined
@@ -257,7 +264,9 @@ jobs:
           labels: |
             automated
             automerge
-        if: always()
+        # Still open the PR when "format code" fails, but never from a failed
+        # download or dependency upgrade.
+        if: always() && steps.shared-config.outcome == 'success' && steps.upgrade.outcome == 'success'
       # "Allow auto-merge" in repo settings only makes the feature available; it
       # must still be enabled per PR, and nobody clicks the button on automated
       # PRs. Enable it here so GitHub merges once required checks pass.
