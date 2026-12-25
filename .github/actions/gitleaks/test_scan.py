@@ -89,6 +89,7 @@ class SecretScan(unittest.TestCase):
             + "{PASSWORD}@host\nSECRET_KEY=os.getenv('K')\nTOKEN="
             + "$"
             + "{{ secrets.TOKEN }}\n"
+            + "include_refresh_token=self.INCLUDE_NEW_REFRESH_TOKEN\n"
             + 'params = {"api_key": self.api_key}\n'
             + "token.access_token = access_token\n"
             + "auth_access_token = access_token\n"

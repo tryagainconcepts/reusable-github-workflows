@@ -36,6 +36,16 @@ regex = '''(?i)\b[a-z0-9_-]*(?:token|secret|apikey|password|passwd|credential|au
 entropy = 3.7
 secretGroup = 1
 [[rules.allowlists]]
+description = "Ignore code identifiers and attribute references"
+regexTarget = "secret"
+regexes = [
+  '''^(?:[a-zA-Z_][a-zA-Z0-9_]*\.)+[A-Z_][A-Z0-9_]*$''',
+  '''^(?:[a-z_][a-z0-9_]*\.)+[a-z_][a-z0-9_]*$''',
+  '''^[A-Z][A-Z0-9_]+$''',
+  '''^[a-z][a-z0-9_]+$''',
+]
+
+[[rules.allowlists]]
 description = "Ignore function and method calls assigned to token/secret variables"
 regexTarget = "line"
 regexes = [
