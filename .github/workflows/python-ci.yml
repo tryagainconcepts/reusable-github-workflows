@@ -313,10 +313,26 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
         if: runner.environment != 'self-hosted'
 
+      # Fall back to the API when the raw file server fails. Retry in the shell:
+      # curl --retry skips a 503 that curl reports as error 56 (seen on macOS).
       - name: Pull pre-commit config
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 5 --max-time 60 -o "$RUNNER_TEMP/.pre-commit-config.yaml" \
-            https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.pre-commit-config.yaml
+          repo=tryagainconcepts/reusable-github-workflows
+          fetch() {
+            for attempt in 1 2 3; do
+              curl -fsSL --max-time 60 -o "$RUNNER_TEMP/$1" \
+                "https://raw.githubusercontent.com/$repo/main/$1" && return
+              curl -fsSL --max-time 60 -o "$RUNNER_TEMP/$1" \
+                -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw+json" \
+                "https://api.github.com/repos/$repo/contents/$1?ref=main" && return
+              sleep $((attempt * 5))
+            done
+            echo "::error::Could not download $1"
+            return 1
+          }
+          fetch .pre-commit-config.yaml
           mv "$RUNNER_TEMP/.pre-commit-config.yaml" .
         if: github.ref != 'refs/heads/main'
       - name: Run a one-line script
