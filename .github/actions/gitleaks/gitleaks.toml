@@ -21,6 +21,13 @@ id = "service-credential"
 description = "Literal application credential"
 regex = '''(?i)\b(?:[a-z0-9]+_)*(?:basic_auth(?:_token)?|score_access_token|api_key|secret_key|access_token|client_secret|password)(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?([a-z0-9_+!@.:-][a-z0-9_+!@./:=-]{7,})(?:[\s\\'",;}\]]|$)'''
 secretGroup = 1
+[[rules.allowlists]]
+description = "Ignore unquoted attribute references and same-name variable assignments"
+regexTarget = "match"
+regexes = [
+  '''[:=][ \t]+[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*(?:[\s,;}\]]|$)''',
+  '''(?i)\b[a-z0-9_]*access_token[ \t]*=[ \t]*access_token(?:[\s,;}\]]|$)''',
+]
 
 [[rules]]
 id = "high-entropy-secret"
@@ -28,3 +35,25 @@ description = "Random-looking assigned token, key or secret"
 regex = '''(?i)\b[a-z0-9_-]*(?:token|secret|apikey|password|passwd|credential|authkey)(?:\\?['"])?[ \t]*[:=][ \t]*(?:\\?['"])?([a-z0-9_+./=-]{20,})'''
 entropy = 3.7
 secretGroup = 1
+[[rules.allowlists]]
+description = "Ignore function and method calls assigned to token/secret variables"
+regexTarget = "line"
+regexes = [
+  '''(?i)\b[a-z0-9_-]*(?:token|secret|apikey|password|passwd|credential|authkey)[ \t]*=[ \t]*[a-z_][a-z0-9_.]*\(''',
+]
+
+[[allowlists]]
+description = "Ignore obvious placeholder tokens and MongoDB ObjectIds in tests"
+paths = ['''(^|/)tests?/''']
+regexTarget = "secret"
+regexes = [
+  '''(?i)^(?:test|dummy|fake|mock|example|expected|existing|expired|new|old|garmin)[-_a-z0-9]*(?:token|secret|key|value)$''',
+]
+
+[[allowlists]]
+description = "Ignore 24-hex-char MongoDB ObjectId literals assigned to id in tests"
+paths = ['''(^|/)tests?/''']
+regexTarget = "match"
+regexes = [
+  '''(?i)\bid[ \t]*[:=][ \t]*['"][0-9a-f]{24}['"]''',
+]

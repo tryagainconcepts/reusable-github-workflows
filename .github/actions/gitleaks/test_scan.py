@@ -32,7 +32,9 @@ class SecretScan(unittest.TestCase):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
     def stage(self, name, value):
-        (self.root / name).write_text(value + "\n")
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n")
         self.git("add", name)
 
     def scan(self, mode, blocked=False, **env):
@@ -86,7 +88,20 @@ class SecretScan(unittest.TestCase):
             + "$"
             + "{PASSWORD}@host\nSECRET_KEY=os.getenv('K')\nTOKEN="
             + "$"
-            + "{{ secrets.TOKEN }}",
+            + "{{ secrets.TOKEN }}\n"
+            + 'params = {"api_key": self.api_key}\n'
+            + "token.access_token = access_token\n"
+            + "auth_access_token = access_token\n"
+            + 'payload = {"access_token": token.access_token}\n'
+            + "self.token = refresh_garmin_oauth2_token(self.auth)\n"
+            + "token = client.exchange_oauth1_token()",
+        )
+        self.stage(
+            "tests/test_sample.py",
+            'id = "6a0bed154d28c273a1a62853"\n'
+            + 'access_token = "garmin-oauth2-access-token"\n'
+            + 'refresh_token = "garmin-oauth2-refresh-token"\n'
+            + 'token = {"access_token": "test_access_token"}',
         )
         (self.root / "local").write_text(URL)
         self.scan("staged")
