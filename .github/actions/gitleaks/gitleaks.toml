@@ -67,3 +67,17 @@ regexTarget = "match"
 regexes = [
   '''(?i)\bid[ \t]*[:=][ \t]*['"][0-9a-f]{24}['"]''',
 ]
+
+# Reviewed findings in this repository's own history. Each entry needs both the
+# exact commit and the exact path, so the same value anywhere else still fails.
+[[allowlists]]
+description = "Revoked GitHub token (CR_PAT) committed in 2023"
+condition = "AND"
+commits = ["0d6c2c44cb18aa7b1dc3a8dcd0a708cf2049bcd1"]
+paths = ['''^\.env$''']
+
+[[allowlists]]
+description = "Synthetic values in the scanner's own tests"
+condition = "AND"
+commits = ["7fce23ceaaa1db9d4d6eb7bfd6507c177b1ab4b4"]
+paths = ['''^\.github/actions/gitleaks/test_scan\.py$''']
