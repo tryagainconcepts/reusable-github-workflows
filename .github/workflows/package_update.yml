@@ -49,6 +49,15 @@ on:
         type: boolean
         required: false
         default: false
+      update_private_pins:
+        description: >-
+          Raise "==" pins on packages that tool.uv.sources takes from a named
+          index to their newest compatible version (see
+          .github/scripts/bump_private_pins.py). "uv lock --upgrade" never
+          moves them.
+        type: boolean
+        required: false
+        default: false
     secrets:
       runner_admin_token:
         description: >-
@@ -204,6 +213,23 @@ jobs:
           fetch .pre-commit-config.yaml
           fetch common.mk
           mv "$RUNNER_TEMP/.pre-commit-config.yaml" "$RUNNER_TEMP/common.mk" .
+      # Before the upgrade, so the lock is made from the new pins. A failure
+      # leaves the pins as they are and never blocks the update.
+      - name: Update private pins
+        if: ${{ inputs.update_private_pins }}
+        continue-on-error: true
+        run: |
+          IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
+          echo "::add-mask::$USERNAME"
+          echo "::add-mask::$PASSWORD"
+          export UV_INDEX_PRIVATE_REGISTRY_USERNAME="$USERNAME"
+          export UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$PASSWORD"
+          rm -f "$RUNNER_TEMP/private-pins.md"
+          curl -fsSL -o "$RUNNER_TEMP/bump_private_pins.py" \
+            https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.github/scripts/bump_private_pins.py
+          uv run --no-project "$RUNNER_TEMP/bump_private_pins.py" --summary "$RUNNER_TEMP/private-pins.md"
+        env:
+          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
       - name: install package
         id: upgrade
         run: |
@@ -219,7 +245,13 @@ jobs:
         env:
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
       - name: Init PR body
-        run: echo "Automated dependency update (\`uv lock --upgrade\`)." > "$RUNNER_TEMP/pr-body.md"
+        env:
+          UPDATE_PRIVATE_PINS: ${{ inputs.update_private_pins }}
+        run: |
+          echo "Automated dependency update (\`uv lock --upgrade\`)." > "$RUNNER_TEMP/pr-body.md"
+          if [ "$UPDATE_PRIVATE_PINS" = "true" ] && [ -f "$RUNNER_TEMP/private-pins.md" ]; then
+            { echo; cat "$RUNNER_TEMP/private-pins.md"; } >> "$RUNNER_TEMP/pr-body.md"
+          fi
       # Relax each pin in a scratch copy and see whether it still holds a package
       # back. The script is fetched from main (like the files above) so consumer
       # repos need no copy. Never fails the update: a broken review only costs
