@@ -14,6 +14,13 @@ on:
         required: false
         default: "ap-southeast-1"
         type: string
+      aws_role_arn:
+        description: >-
+          IAM role to deploy with, using GitHub's short-lived OIDC login. When
+          set, aws_key_id and aws_secret are not used. When empty, they are.
+        required: false
+        default: ""
+        type: string
       runs-on:
         description: >-
           Runner label, or a JSON array of labels that must all match
@@ -122,6 +129,11 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    # Every caller must grant id-token: write, even if it still uses keys.
+    # GitHub refuses to start the workflow otherwise.
+    permissions:
+      contents: read
+      id-token: write
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,11 +207,24 @@ jobs:
           image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: arm64
           cache-image: false
+      - name: Log in to AWS
+        id: aws
+        if: inputs.aws_role_arn
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          role-session-name: github-${{ github.run_id }}
+          role-duration-seconds: 1800
+          aws-region: ${{ inputs.aws_region }}
+          # Only the deploy step receives the credentials.
+          output-credentials: true
+          output-env-credentials: false
       - name: deploy
         run: ${{ inputs.deploy_script }}
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.aws_key_id }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
+          AWS_ACCESS_KEY_ID: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-access-key-id || secrets.aws_key_id }}
+          AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
       - name: Compose Slack commit summary
