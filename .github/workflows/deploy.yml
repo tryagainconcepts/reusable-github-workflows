@@ -74,7 +74,8 @@ jobs:
   pick-runner:
     # Cancel the same job from an older run on the same branch.
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-pick-runner
+      # Not shared with python-ci.yml, so a deploy cannot cancel a newer CI run.
+      group: ${{ github.workflow }}-${{ github.ref }}-deploy-pick-runner
       cancel-in-progress: true
     name: Pick runner
     runs-on: ubuntu-latest
