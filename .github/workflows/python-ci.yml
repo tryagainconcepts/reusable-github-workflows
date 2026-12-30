@@ -25,6 +25,14 @@ on:
         required: false
         default: "ap-southeast-1"
         type: string
+      aws_role_arn:
+        description: >-
+          IAM role to deploy and publish with, using GitHub's short-lived OIDC
+          login. The calling job must grant id-token: write. When set,
+          aws_key_id and aws_secret are not used. When empty, they are.
+        required: false
+        default: ""
+        type: string
       runs-on:
         description: >-
           Runner label, or a JSON array of labels that must all match
@@ -91,12 +99,10 @@ on:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
-# Least-privilege token: only what the jobs below actually need
-# (automerge + tag/changelog commits need write; everything else read).
-permissions:
-  contents: write
-  pull-requests: write
-
+# No permissions here, and none in check-role and release-with-role: those two
+# receive what the calling job grants. If any job here requested id-token: write,
+# even a skipped one, GitHub would refuse to start every caller that sets its
+# own permissions without it. Every other job must set its own permissions.
 jobs:
   # Prefer the self-hosted runner but never block on it: with a
   # runner_admin_token, route to the preferred runner only when an idle
@@ -111,6 +117,9 @@ jobs:
     name: Pick runner
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
     steps:
@@ -177,6 +186,9 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -535,6 +547,30 @@ jobs:
               core.setFailed(`PR merged, but Main CI dispatch failed: ${error.message}. Enable workflow_dispatch on the caller workflow, grant actions: write, and provide defaults for any required dispatch inputs. Run Main CI manually on main to recover.`);
             }
 
+  # Log in once before a version is released. Otherwise a missing role or
+  # permission would leave a version that is tagged but never published.
+  check-role:
+    name: Check AWS role
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      inputs.aws_role_arn && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    steps:
+      - &aws-login
+        name: Log in to AWS
+        id: aws
+        if: inputs.aws_role_arn
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          role-session-name: github-${{ github.run_id }}
+          role-duration-seconds: 3600
+          aws-region: ${{ inputs.aws_region }}
+          # Only the deploy and publish steps receive the credentials.
+          output-credentials: true
+          output-env-credentials: false
+
   release:
     # Cancel the same job from an older run on the same branch.
     concurrency:
@@ -543,13 +579,16 @@ jobs:
     name: Deploy
     runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: write
+      pull-requests: write
     # Publish/deploy only from Main CI after its build and release processing.
     # !cancelled() allows the automerge dependency to be skipped on main.
     needs: [pick-runner, build-test-deploy, automerge, release-please]
     if: >-
-      !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
+      !cancelled() && !inputs.aws_role_arn && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
       needs.build-test-deploy.result == 'success' && needs.release-please.result == 'success'
-    steps:
+    steps: &release-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.release-please.outputs.release_sha }}
@@ -601,28 +640,48 @@ jobs:
           image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: arm64
           cache-image: false
+      - *aws-login
       - name: deploy
         if: inputs.deploy_script
         run: |
+          [ -n "$AWS_SESSION_TOKEN" ] || unset AWS_SESSION_TOKEN
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
           export UV_INDEX_PRIVATE_REGISTRY_USERNAME="$USERNAME"
           export UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$PASSWORD"
           echo "Registry username: $UV_INDEX_PRIVATE_REGISTRY_USERNAME"
           ${{ inputs.deploy_script }}
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.aws_key_id }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
+          AWS_ACCESS_KEY_ID: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-access-key-id || secrets.aws_key_id }}
+          AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
           REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
       # Publish the direct release commit only when a new release was created.
       - name: Release pypi on main branch
         if: inputs.pypi_release && needs.release-please.outputs.release_created == 'true'
         run: |
+          [ -n "$AWS_SESSION_TOKEN" ] || unset AWS_SESSION_TOKEN
           make release-s3
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.aws_key_id }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.aws_secret }}
+          AWS_ACCESS_KEY_ID: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-access-key-id || secrets.aws_key_id }}
+          AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
+          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+
+  # The release job for callers that set aws_role_arn, with the same steps.
+  # Separate so that other callers' release job keeps its narrower token.
+  release-with-role:
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-release-with-role
+      cancel-in-progress: true
+    name: Deploy with AWS role
+    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    needs: [pick-runner, build-test-deploy, automerge, release-please]
+    if: >-
+      !cancelled() && inputs.aws_role_arn && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
+      needs.build-test-deploy.result == 'success' && needs.release-please.result == 'success'
+    steps: *release-steps
 
   notify:
     # Cancel the same job from an older run on the same branch.
@@ -632,7 +691,10 @@ jobs:
     name: Notify
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [build-test-deploy, automerge, release, release-please]
+    permissions:
+      contents: write
+      pull-requests: write
+    needs: [build-test-deploy, automerge, check-role, release, release-with-role, release-please]
     if: always()
     steps:
       - name: Determine overall result
@@ -640,12 +702,13 @@ jobs:
         env:
           BUILD: ${{ needs.build-test-deploy.result }}
           MERGE: ${{ needs.automerge.result }}
-          RELEASE: ${{ needs.release.result }}
+          CHECK_ROLE: ${{ needs.check-role.result }}
+          RELEASE: ${{ inputs.aws_role_arn && needs.release-with-role.result || needs.release.result }}
           RELEASE_PLEASE: ${{ needs.release-please.result }}
         run: |
           stage="CI"; { [ "$RELEASE" != "skipped" ] || [ "$RELEASE_PLEASE" != "skipped" ]; } && stage="Deploy"
           status=success
-          for r in "$BUILD" "$MERGE" "$RELEASE" "$RELEASE_PLEASE"; do
+          for r in "$BUILD" "$MERGE" "$CHECK_ROLE" "$RELEASE" "$RELEASE_PLEASE"; do
             case "$r" in
               failure) status=failure ;;
               cancelled) [ "$status" = success ] && status=cancelled ;;
@@ -824,8 +887,9 @@ jobs:
     timeout-minutes: 10
     if: >-
       !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
-      needs.build-test-deploy.result == 'success'
-    needs: [build-test-deploy]
+      needs.build-test-deploy.result == 'success' &&
+      (needs.check-role.result == 'success' || needs.check-role.result == 'skipped')
+    needs: [build-test-deploy, check-role]
     outputs:
       release_created: ${{ steps.github_release.outputs.release_created }}
       release_sha: ${{ steps.push.outputs.release_sha }}
