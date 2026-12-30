@@ -100,9 +100,9 @@ on:
         required: false
 
 # No permissions here, and none in check-role and release-with-role: those two
-# receive what the calling job grants. If any job requested id-token: write,
-# GitHub would refuse to start every caller that does not grant it, even when
-# the job is skipped. Every other job must set its own permissions.
+# receive what the calling job grants. If any job here requested id-token: write,
+# even a skipped one, GitHub would refuse to start every caller that sets its
+# own permissions without it. Every other job must set its own permissions.
 jobs:
   # Prefer the self-hosted runner but never block on it: with a
   # runner_admin_token, route to the preferred runner only when an idle
