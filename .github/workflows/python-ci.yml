@@ -115,6 +115,9 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-pick-runner
       cancel-in-progress: true
     name: Pick runner
+    # A fixed runner needs no lookup, and this job is billed a full minute.
+    # Jobs that need this one must accept a skipped result.
+    if: ${{ !(inputs.runs-on || vars.CI_RUNS_ON) }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -184,7 +187,9 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-build-test
       cancel-in-progress: true
     needs: pick-runner
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    if: >-
+      !cancelled() && (needs.pick-runner.result == 'success' || needs.pick-runner.result == 'skipped')
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on || (startsWith(inputs.runs-on || vars.CI_RUNS_ON, '[') && (inputs.runs-on || vars.CI_RUNS_ON)) || format('["{0}"]', inputs.runs-on || vars.CI_RUNS_ON)) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write
@@ -455,7 +460,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: build-test-deploy
-    if: github.event_name == 'pull_request'
+    # !cancelled() keeps a skipped pick-runner from skipping this job too.
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      needs.build-test-deploy.result == 'success'
     permissions:
       contents: write
       pull-requests: write
@@ -577,7 +585,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-release
       cancel-in-progress: true
     name: Deploy
-    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on || (startsWith(inputs.runs-on || vars.CI_RUNS_ON, '[') && (inputs.runs-on || vars.CI_RUNS_ON)) || format('["{0}"]', inputs.runs-on || vars.CI_RUNS_ON)) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: write
@@ -675,7 +683,7 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-release-with-role
       cancel-in-progress: true
     name: Deploy with AWS role
-    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on) }}
+    runs-on: ${{ inputs.deploy-runs-on || fromJSON(needs.pick-runner.outputs.runs-on || (startsWith(inputs.runs-on || vars.CI_RUNS_ON, '[') && (inputs.runs-on || vars.CI_RUNS_ON)) || format('["{0}"]', inputs.runs-on || vars.CI_RUNS_ON)) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [pick-runner, build-test-deploy, automerge, release-please]
     if: >-
@@ -694,12 +702,15 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    needs: [build-test-deploy, automerge, check-role, release, release-with-role, release-please]
-    if: always()
+    needs: [pick-runner, build-test-deploy, automerge, check-role, release, release-with-role, release-please]
+    # This job is billed a full minute, so pull requests only report failures.
+    # Every other run reports its result.
+    if: always() && (github.event_name != 'pull_request' || contains(needs.*.result, 'failure'))
     steps:
       - name: Determine overall result
         id: result
         env:
+          PICK: ${{ needs.pick-runner.result }}
           BUILD: ${{ needs.build-test-deploy.result }}
           MERGE: ${{ needs.automerge.result }}
           CHECK_ROLE: ${{ needs.check-role.result }}
@@ -708,7 +719,7 @@ jobs:
         run: |
           stage="CI"; { [ "$RELEASE" != "skipped" ] || [ "$RELEASE_PLEASE" != "skipped" ]; } && stage="Deploy"
           status=success
-          for r in "$BUILD" "$MERGE" "$CHECK_ROLE" "$RELEASE" "$RELEASE_PLEASE"; do
+          for r in "$PICK" "$BUILD" "$MERGE" "$CHECK_ROLE" "$RELEASE" "$RELEASE_PLEASE"; do
             case "$r" in
               failure) status=failure ;;
               cancelled) [ "$status" = success ] && status=cancelled ;;
@@ -719,7 +730,7 @@ jobs:
             cancelled) title="🚫 $stage Cancelled" ;;
             *)         title="❌ $stage Failed" ;;
           esac
-          echo "build=$BUILD automerge=$MERGE release=$RELEASE release-please=$RELEASE_PLEASE -> $title"
+          echo "pick-runner=$PICK build=$BUILD automerge=$MERGE release=$RELEASE release-please=$RELEASE_PLEASE -> $title"
           { echo "status=$status"; echo "title=$title"; } >> "$GITHUB_OUTPUT"
       # Python version resolution: if pyproject.toml declares requires-python,
       # leave python-version empty so uv resolves it from there; otherwise fall
