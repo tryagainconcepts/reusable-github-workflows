@@ -91,6 +91,31 @@ If a run fails after pushing the commit/tag but before creating the GitHub
 Release, dispatch Main CI on that release commit to retry GitHub Release
 creation. Existing GitHub Releases are left intact.
 
+## AWS login without keys
+
+Set `aws_role_arn` to deploy and publish with a short-lived AWS role instead of
+`aws_key_id` and `aws_secret`. The calling job must also grant
+`id-token: write`. Setting `permissions` removes every permission not listed,
+so list all four:
+
+```yaml
+jobs:
+  python-shared-workflow:
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+      pull-requests: write
+    uses: tryagainconcepts/reusable-github-workflows/.github/workflows/python-ci.yml@main
+    with:
+      aws_role_arn: arn:aws:iam::<account-id>:role/<role>
+```
+
+Create the role first. Main CI logs in once before it releases a version, so a
+missing role or permission stops the run before anything is tagged.
+
+Callers without `aws_role_arn` need no change and keep using their keys.
+
 ## Dotenv policy
 
 The reusable Python build checks the caller's entire Git index immediately
