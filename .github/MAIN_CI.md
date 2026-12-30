@@ -32,6 +32,21 @@ the workflow filename does not need to be `main.yml`. Dispatch inputs use their
 defaults, so give any required inputs defaults that are appropriate for Main CI.
 Keep the job enabled for dispatch events on `main`.
 
+## Runner selection and notifications
+
+GitHub bills every job on a hosted runner as at least one minute, so the
+workflows skip short jobs that are not needed.
+
+`Pick runner` is skipped when the caller sets `runs-on`. To skip it without
+editing the workflow, set the Actions variable `CI_RUNS_ON` on a repository or
+the organization to a label such as `self-hosted`, or a JSON array of labels.
+The `runs-on` input takes priority. With a fixed self-hosted runner, jobs wait
+when it is busy or offline and do not fall back to `ubuntu-latest`. Delete the
+variable to restore the automatic choice.
+
+In the Python workflow, pull requests send a notification only when a job
+fails. Runs from pushes and dispatches always send one.
+
 ## Secret scanning
 
 The build job runs TruffleHog OSS before lint. The selected build runner needs

@@ -78,6 +78,9 @@ jobs:
       group: ${{ github.workflow }}-${{ github.ref }}-deploy-pick-runner
       cancel-in-progress: true
     name: Pick runner
+    # A fixed runner needs no lookup, and this job is billed a full minute.
+    # Jobs that need this one must accept a skipped result.
+    if: ${{ !(inputs.runs-on || vars.CI_RUNS_ON) }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -128,7 +131,9 @@ jobs:
       cancel-in-progress: true
     name: Pass input and secrets to my-action
     needs: pick-runner
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    if: >-
+      !cancelled() && (needs.pick-runner.result == 'success' || needs.pick-runner.result == 'skipped')
+    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on || (startsWith(inputs.runs-on || vars.CI_RUNS_ON, '[') && (inputs.runs-on || vars.CI_RUNS_ON)) || format('["{0}"]', inputs.runs-on || vars.CI_RUNS_ON)) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Every caller must grant id-token: write, even if it still uses keys.
     # GitHub refuses to start the workflow otherwise.
