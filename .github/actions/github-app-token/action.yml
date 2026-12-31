@@ -1,0 +1,61 @@
+name: Get a GitHub App token
+description: >-
+  Get a one-hour GitHub App token for the current repository. The App's private
+  key stays in AWS KMS, which signs the login. Run it on a GitHub-hosted runner.
+inputs:
+  client-id:
+    description: Client ID of the GitHub App
+    required: true
+  role-arn:
+    description: AWS role that may sign with the key. The job needs id-token write.
+    required: true
+  kms-key:
+    description: ARN of the KMS key that holds the App's private key
+    required: true
+  permissions:
+    description: JSON object of the App permissions the token needs
+    required: true
+outputs:
+  token:
+    description: Token for the current repository only
+    value: ${{ steps.mint.outputs.token }}
+runs:
+  using: composite
+  steps:
+    - name: Check settings
+      shell: bash
+      env:
+        CLIENT_ID: ${{ inputs.client-id }}
+        ROLE_ARN: ${{ inputs.role-arn }}
+        KMS_KEY: ${{ inputs.kms-key }}
+      run: |
+        if [ -z "$CLIENT_ID" ] || [ -z "$ROLE_ARN" ] || [ -z "$KMS_KEY" ]; then
+          echo "::error::The GitHub App client ID, AWS role and KMS key must all be set."
+          exit 1
+        fi
+        IFS=: read -r _ _ _ region _ <<< "$KMS_KEY"
+        echo "region=$region" >> "$GITHUB_OUTPUT"
+      id: settings
+    - name: Log in to AWS
+      id: aws
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        role-to-assume: ${{ inputs.role-arn }}
+        role-session-name: github-${{ github.run_id }}
+        role-duration-seconds: 900
+        aws-region: ${{ steps.settings.outputs.region }}
+        # Only the next step receives the credentials.
+        output-credentials: true
+        output-env-credentials: false
+    - name: Get the token
+      id: mint
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+        AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        AWS_REGION: ${{ steps.settings.outputs.region }}
+        CLIENT_ID: ${{ inputs.client-id }}
+        KMS_KEY: ${{ inputs.kms-key }}
+        PERMISSIONS: ${{ inputs.permissions }}
+      run: python3 -I "$GITHUB_ACTION_PATH/mint.py"
