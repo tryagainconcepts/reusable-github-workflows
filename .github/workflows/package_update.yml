@@ -58,6 +58,15 @@ on:
         type: boolean
         required: false
         default: false
+      github_app:
+        description: >-
+          Open the PR with a one-hour GitHub App token instead of
+          checkout_token. The caller must run on main and grant contents: read
+          and id-token: write. Needs the PACKAGE_BOT_CLIENT_ID,
+          PACKAGE_BOT_ROLE_ARN and PACKAGE_BOT_KMS_KEY variables.
+        type: boolean
+        required: false
+        default: false
     secrets:
       runner_admin_token:
         description: >-
@@ -69,14 +78,16 @@ on:
       pipy_registry_auth:
         required: false
       checkout_token:
-        required: true
+        description: "Token that opens the PR. Not used when github_app is set."
+        required: false
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
-# package-update opens an automated PR, so its caller must grant write on contents
-# and pull-requests. It takes the caller's permissions, because requesting
-# id-token: write here would stop every caller that does not grant it. Projects
-# that install from CodeArtifact must grant that too.
+# package-update and open-pr take the calling job's permissions. If a job here
+# requested id-token: write, even a skipped one, GitHub would refuse to start
+# every caller that does not grant it. With checkout_token the caller needs no
+# write permission. Projects that install from CodeArtifact, and callers that set
+# github_app, must grant id-token: write.
 jobs:
   # Prefer the self-hosted runner but never block on it: with a
   # runner_admin_token, fetch all registered runners and route to the
@@ -147,12 +158,14 @@ jobs:
     needs: pick-runner
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      saved: ${{ steps.saved.outcome == 'success' }}
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.checkout_token }}
+          token: ${{ !inputs.github_app && secrets.checkout_token || github.token }}
           persist-credentials: false
       - name: View context attributes
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
@@ -289,6 +302,25 @@ jobs:
       - name: format code
         run: |
           make format
+      # With github_app, this machine never sees the token that can write to the
+      # repository. It hands the change to open-pr, on a GitHub-hosted runner.
+      - name: Save the change
+        id: change
+        if: always() && inputs.github_app && steps.shared-config.outcome == 'success' && steps.upgrade.outcome == 'success'
+        run: |
+          mkdir -p "$RUNNER_TEMP/package-update"
+          git add --all
+          git diff --cached --binary --no-ext-diff --no-textconv > "$RUNNER_TEMP/package-update/change.patch"
+          cp "$RUNNER_TEMP/pr-body.md" "$RUNNER_TEMP/package-update/pr-body.md"
+      - name: Hand over the change
+        id: saved
+        if: always() && steps.change.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-update
+          path: ${{ runner.temp }}/package-update
+          retention-days: 1
+          overwrite: true
       - name: Create Pull Request
         id: cpr
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
@@ -316,7 +348,7 @@ jobs:
             automerge
         # Still open the PR when "format code" fails, but never from a failed
         # download or dependency upgrade.
-        if: always() && steps.shared-config.outcome == 'success' && steps.upgrade.outcome == 'success'
+        if: always() && !inputs.github_app && steps.shared-config.outcome == 'success' && steps.upgrade.outcome == 'success'
       # "Allow auto-merge" in repo settings only makes the feature available; it
       # must still be enabled per PR, and nobody clicks the button on automated
       # PRs. Enable it here so GitHub merges once required checks pass.
@@ -344,3 +376,16 @@ jobs:
               core.warning(`Could not enable auto-merge on PR #${number}: ${err.message} ` +
                 `(is "Allow auto-merge" on and does the base branch require status checks?)`);
             }
+
+  # In its own file because AWS lets only that file use the App's key. This file
+  # also runs project and third-party code, which must not be able to.
+  open-pr:
+    name: Open pull request
+    needs: package-update
+    # Still open the PR when "format code" fails, as the job above does without
+    # github_app.
+    if: ${{ !cancelled() && inputs.github_app && needs.package-update.outputs.saved == 'true' }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-open-pr
+      cancel-in-progress: true
+    uses: tryagainconcepts/reusable-github-workflows/.github/workflows/open_package_pr.yml@main

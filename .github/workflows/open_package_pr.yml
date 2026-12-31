@@ -1,0 +1,103 @@
+name: 'Open Package Update PR'
+
+# Opens the pull request for a change that package_update.yml saved as an
+# artifact in the same run. This is the only file AWS lets sign as the GitHub App,
+# so never run project code, project tools or anything from the artifact here.
+on:
+  workflow_call:
+
+# No permissions here: requesting id-token: write would stop every caller of
+# package_update.yml that does not grant it. The caller must grant contents: read
+# and id-token: write.
+jobs:
+  open-pr:
+    name: Open pull request
+    # Always GitHub-hosted: only a fresh machine may get the token.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Receive the change
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-update
+          path: ${{ runner.temp }}/package-update
+      # Only data from the other machine is used here; none of it is run.
+      - name: Apply the change
+        run: |
+          patch="$RUNNER_TEMP/package-update/change.patch"
+          if [ ! -s "$patch" ]; then echo "No changes."; exit 0; fi
+          git apply --index --binary "$patch"
+          if ! git diff --cached --quiet -- .github; then
+            echo "::error::A package update must not change .github."
+            exit 1
+          fi
+      - name: Get a GitHub App token
+        id: app
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/github-app-token@main
+        with:
+          client-id: ${{ vars.PACKAGE_BOT_CLIENT_ID }}
+          role-arn: ${{ vars.PACKAGE_BOT_ROLE_ARN }}
+          kms-key: ${{ vars.PACKAGE_BOT_KMS_KEY }}
+          permissions: '{"contents": "write", "pull_requests": "write"}'
+      - name: Create Pull Request
+        id: cpr
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          base: main
+          token: ${{ steps.app.outputs.token }}
+          # Fixed head branch so the CI run this PR triggers can reliably detect
+          # it (pick-runner keys off github.head_ref, which -- unlike the labels
+          # below -- is present on the initial "opened" event) and prefer the
+          # self-hosted fleet over GitHub-hosted for the monthly fan-out.
+          branch: automated/package-update
+          # Conventional Commit title + message so the PR passes the
+          # Conventional-Commits check and release-please can parse the merged
+          # commit (it auto-merges with MERGE, so the commit message matters as
+          # much as the title). Use "fix(deps)" (a patch-level release) rather
+          # than "chore(deps)": a chore alone is not releasable, so release-please
+          # would open no release PR and the release-please loud-fail would trip
+          # on the post-merge main run -- and the refreshed deps would never be
+          # published. "fix(deps)" cuts a patch so the update actually ships.
+          title: 'fix(deps): update python dependencies'
+          body-path: ${{ runner.temp }}/package-update/pr-body.md
+          commit-message: 'fix(deps): update python dependencies'
+          labels: |
+            automated
+            automerge
+      # "Allow auto-merge" in repo settings only makes the feature available; it
+      # must still be enabled per PR, and nobody clicks the button on automated
+      # PRs. Enable it here so GitHub merges once required checks pass.
+      # (Needs a ruleset/branch protection with required status checks on the base
+      # branch; without one GitHub refuses to enable auto-merge.)
+      - name: Enable auto-merge
+        if: steps.cpr.outputs.pull-request-number != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+        with:
+          # Same token that opened the PR; GITHUB_TOKEN cannot enable auto-merge on it.
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const number = Number(process.env.PR_NUMBER);
+            const { owner, repo } = context.repo;
+            const { repository } = await github.graphql(
+              `query($owner:String!,$repo:String!,$number:Int!){
+                 repository(owner:$owner,name:$repo){ pullRequest(number:$number){ id } } }`,
+              { owner, repo, number });
+            try {
+              await github.graphql(
+                `mutation($id:ID!){ enablePullRequestAutoMerge(input:{pullRequestId:$id, mergeMethod:MERGE}){ clientMutationId } }`,
+                { id: repository.pullRequest.id });
+              core.info(`Auto-merge enabled on PR #${number}`);
+            } catch (err) {
+              core.warning(`Could not enable auto-merge on PR #${number}: ${err.message} ` +
+                `(is "Allow auto-merge" on and does the base branch require status checks?)`);
+            }
+      - name: Cancel the token
+        if: always() && steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh api --method DELETE /installation/token

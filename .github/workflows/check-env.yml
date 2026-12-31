@@ -13,6 +13,15 @@ jobs:
       - name: Test dotenv policy
         run: python3 -m unittest discover -s .github/actions/check-env
 
+  github-app-token:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test the GitHub App login with a throwaway key
+        run: python3 -m unittest discover -s .github/actions/github-app-token
+
   gitleaks:
     runs-on: ubuntu-latest
     steps:
