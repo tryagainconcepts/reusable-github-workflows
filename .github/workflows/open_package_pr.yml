@@ -1,10 +1,36 @@
 name: 'Open Package Update PR'
 
-# Opens the pull request for a change that package_update.yml saved as an
-# artifact in the same run. This is the only file AWS lets sign as the GitHub App,
-# so never run project code, project tools or anything from the artifact here.
+# Opens the pull request for a change that an earlier job in the same run saved as
+# the artifact "package-update", with the files change.patch and pr-body.md. This is
+# the only file AWS lets sign as the GitHub App, so never run project code, project
+# tools or anything from the artifact here.
 on:
   workflow_call:
+    inputs:
+      title:
+        description: Pull request title and commit message. Must be a Conventional Commit.
+        type: string
+        required: false
+        default: 'fix(deps): update python dependencies'
+      branch:
+        description: Branch to open the pull request from
+        type: string
+        required: false
+        default: automated/package-update
+      labels:
+        description: Labels for the pull request, one per line
+        type: string
+        required: false
+        default: |
+          automated
+          automerge
+      merge_now:
+        description: >-
+          Squash-merge the pull request at once, without waiting for its checks.
+          Only for a caller that has already tested the change.
+        type: boolean
+        required: false
+        default: false
 
 # No permissions here: requesting id-token: write would stop every caller of
 # package_update.yml that does not grant it. The caller must grant contents: read
@@ -52,7 +78,7 @@ jobs:
           # it (pick-runner keys off github.head_ref, which -- unlike the labels
           # below -- is present on the initial "opened" event) and prefer the
           # self-hosted fleet over GitHub-hosted for the monthly fan-out.
-          branch: automated/package-update
+          branch: ${{ inputs.branch }}
           # Conventional Commit title + message so the PR passes the
           # Conventional-Commits check and release-please can parse the merged
           # commit (it auto-merges with MERGE, so the commit message matters as
@@ -61,19 +87,17 @@ jobs:
           # would open no release PR and the release-please loud-fail would trip
           # on the post-merge main run -- and the refreshed deps would never be
           # published. "fix(deps)" cuts a patch so the update actually ships.
-          title: 'fix(deps): update python dependencies'
+          title: ${{ inputs.title }}
           body-path: ${{ runner.temp }}/package-update/pr-body.md
-          commit-message: 'fix(deps): update python dependencies'
-          labels: |
-            automated
-            automerge
+          commit-message: ${{ inputs.title }}
+          labels: ${{ inputs.labels }}
       # "Allow auto-merge" in repo settings only makes the feature available; it
       # must still be enabled per PR, and nobody clicks the button on automated
       # PRs. Enable it here so GitHub merges once required checks pass.
       # (Needs a ruleset/branch protection with required status checks on the base
       # branch; without one GitHub refuses to enable auto-merge.)
       - name: Enable auto-merge
-        if: steps.cpr.outputs.pull-request-number != ''
+        if: ${{ !inputs.merge_now && steps.cpr.outputs.pull-request-number != '' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
@@ -96,6 +120,13 @@ jobs:
               core.warning(`Could not enable auto-merge on PR #${number}: ${err.message} ` +
                 `(is "Allow auto-merge" on and does the base branch require status checks?)`);
             }
+      - name: Merge now
+        if: ${{ inputs.merge_now && steps.cpr.outputs.pull-request-number != '' }}
+        run: gh pr merge --squash --delete-branch "$PR_NUMBER"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
       - name: Cancel the token
         if: always() && steps.app.outputs.token != ''
         env:
