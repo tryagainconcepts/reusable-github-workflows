@@ -577,7 +577,7 @@ jobs:
           role-session-name: github-${{ github.run_id }}
           role-duration-seconds: 3600
           aws-region: ${{ inputs.aws_region }}
-          # Only the deploy and publish steps receive the credentials.
+          # Only the deploy step receives the credentials.
           output-credentials: true
           output-env-credentials: false
 
@@ -672,28 +672,28 @@ jobs:
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
           REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       # Publish the direct release commit only when a new release was created.
-      - name: Release pypi on main branch
+      - name: Build the package
         if: inputs.pypi_release && needs.release-please.outputs.release_created == 'true'
         run: |
-          [ -n "$AWS_SESSION_TOKEN" ] || unset AWS_SESSION_TOKEN
-          make release-s3
+          export UV_INDEX_PRIVATE_REGISTRY_USERNAME="${REGISTRY_AUTH%%:*}" UV_INDEX_PRIVATE_REGISTRY_PASSWORD="${REGISTRY_AUTH#*:}"
+          make clean
+          uv build
         env:
-          AWS_ACCESS_KEY_ID: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-access-key-id || secrets.aws_key_id }}
-          AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
-          AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
-          AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth }}
       # The publishing role, not the read-only one that installed the packages.
       - name: Sign in to publish to CodeArtifact
         id: publish-registry
-        if: inputs.pypi_release && steps.registry.outputs.auth && needs.release-please.outputs.release_created == 'true'
+        if: inputs.pypi_release && needs.release-please.outputs.release_created == 'true'
         uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
         with:
           role-arn: ${{ inputs.aws_role_arn }}
-      # Projects that have moved publish the same files to both registries,
-      # because some apps still install from the old one.
       - name: Release to CodeArtifact
-        if: steps.publish-registry.outputs.auth
+        if: inputs.pypi_release && needs.release-please.outputs.release_created == 'true'
         run: |
+          if [ -z "$REGISTRY_AUTH" ]; then
+            echo "::error::The version was tagged but not published: the private-registry index in pyproject.toml is not in CodeArtifact."
+            exit 1
+          fi
           export UV_PUBLISH_USERNAME="${REGISTRY_AUTH%%:*}" UV_PUBLISH_PASSWORD="${REGISTRY_AUTH#*:}"
           # uv also reads the index, to skip files that are already there.
           export UV_INDEX_PRIVATE_REGISTRY_USERNAME="$UV_PUBLISH_USERNAME" UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$UV_PUBLISH_PASSWORD"
