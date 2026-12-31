@@ -594,9 +594,11 @@ jobs:
       pull-requests: write
     # Publish/deploy only from Main CI after its build and release processing.
     # !cancelled() allows the automerge dependency to be skipped on main.
+    # Callers that deploy in their own job have nothing to run here. This job
+    # cannot sign in to CodeArtifact, because it has no id-token permission.
     needs: [pick-runner, build-test-deploy, automerge, release-please]
     if: >-
-      !cancelled() && !inputs.aws_role_arn && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
+      !cancelled() && !inputs.aws_role_arn && (inputs.deploy_script || inputs.pypi_release) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
       needs.build-test-deploy.result == 'success' && needs.release-please.result == 'success'
     steps: &release-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
