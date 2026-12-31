@@ -99,10 +99,12 @@ on:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
-# No permissions here, and none in check-role and release-with-role: those two
-# receive what the calling job grants. If any job here requested id-token: write,
-# even a skipped one, GitHub would refuse to start every caller that sets its
-# own permissions without it. Every other job must set its own permissions.
+# No permissions here, and none in build-test-deploy, check-role and
+# release-with-role: those three receive what the calling job grants. If any job
+# here requested id-token: write, even a skipped one, GitHub would refuse to start
+# every caller that sets its own permissions without it. Every other job must set
+# its own permissions. build-test-deploy needs id-token: write only for projects
+# that install from CodeArtifact.
 jobs:
   # Prefer the self-hosted runner but never block on it: with a
   # runner_admin_token, route to the preferred runner only when an idle
@@ -191,9 +193,6 @@ jobs:
       !cancelled() && (needs.pick-runner.result == 'success' || needs.pick-runner.result == 'skipped')
     runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on || (startsWith(inputs.runs-on || vars.CI_RUNS_ON, '[') && (inputs.runs-on || vars.CI_RUNS_ON)) || format('["{0}"]', inputs.runs-on || vars.CI_RUNS_ON)) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -392,6 +391,9 @@ jobs:
           uvx pre-commit run --show-diff-on-failure --color=always --all-files
         env:
           UV_PYTHON: ${{ inputs.python_version }}
+      - name: Sign in to the package registry
+        id: registry
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -399,7 +401,7 @@ jobs:
           export UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$PASSWORD"
           make config-test
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       - name: Audit dependencies for known vulnerabilities
         # Audit the locked, fully-pinned dependency set straight from uv.lock —
         # no pip, no re-resolution, no private-registry credentials. Packages
@@ -440,7 +442,7 @@ jobs:
           export UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$PASSWORD"
           ${{ inputs.test_script }}
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
           PANCAKE_API_URL: ${{ secrets.PANCAKE_API_URL }}
           NOTIFICATION_API_URL: ${{ secrets.NOTIFICATION_API_URL }}
           ANALYTICS_API_URL: ${{ secrets.ANALYTICS_API_URL }}
@@ -629,6 +631,9 @@ jobs:
         with:
           token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
+      - name: Sign in to the package registry
+        id: registry
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -636,7 +641,7 @@ jobs:
           export UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$PASSWORD"
           make config-test
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       # x86 runners cannot run the ARM64 containers that build Lambda packages.
       # Best effort: most deploys do not need this, so a failure here must not
       # block them. Native ARM64 runners skip it.
@@ -663,7 +668,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
           AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       # Publish the direct release commit only when a new release was created.
       - name: Release pypi on main branch
         if: inputs.pypi_release && needs.release-please.outputs.release_created == 'true'
@@ -675,6 +680,24 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
           AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
+      # The publishing role, not the read-only one that installed the packages.
+      - name: Sign in to publish to CodeArtifact
+        id: publish-registry
+        if: inputs.pypi_release && steps.registry.outputs.auth && needs.release-please.outputs.release_created == 'true'
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        with:
+          role-arn: ${{ inputs.aws_role_arn }}
+      # Projects that have moved publish the same files to both registries,
+      # because some apps still install from the old one.
+      - name: Release to CodeArtifact
+        if: steps.publish-registry.outputs.auth
+        run: |
+          export UV_PUBLISH_USERNAME="${REGISTRY_AUTH%%:*}" UV_PUBLISH_PASSWORD="${REGISTRY_AUTH#*:}"
+          # uv also reads the index, to skip files that are already there.
+          export UV_INDEX_PRIVATE_REGISTRY_USERNAME="$UV_PUBLISH_USERNAME" UV_INDEX_PRIVATE_REGISTRY_PASSWORD="$UV_PUBLISH_PASSWORD"
+          uv publish --index private-registry
+        env:
+          REGISTRY_AUTH: ${{ steps.publish-registry.outputs.auth }}
 
   # The release job for callers that set aws_role_arn, with the same steps.
   # Separate so that other callers' release job keeps its narrower token.
