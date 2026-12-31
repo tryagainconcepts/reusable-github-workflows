@@ -1,0 +1,49 @@
+name: Sign in to the package registry
+description: >-
+  Gets a short-lived CodeArtifact login when the project's private-registry
+  index is in CodeArtifact. Does nothing for any other registry. The calling job
+  needs id-token: write.
+inputs:
+  role-arn:
+    description: >-
+      IAM role to sign in with. Empty uses the read-only role
+      github-packages-read in the registry's own AWS account.
+    required: false
+    default: ""
+outputs:
+  auth:
+    description: username:password for the registry, or empty for other registries.
+    value: ${{ steps.token.outputs.auth }}
+runs:
+  using: composite
+  steps:
+    - name: Find the registry
+      id: find
+      shell: bash
+      env:
+        ROLE_ARN: ${{ inputs.role-arn }}
+      run: bash "$GITHUB_ACTION_PATH/registry.sh" find
+    - name: Sign in to AWS
+      id: aws
+      if: steps.find.outputs.domain
+      uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      with:
+        role-to-assume: ${{ steps.find.outputs.role-arn }}
+        role-session-name: github-${{ github.run_id }}
+        role-duration-seconds: 3600
+        aws-region: ${{ steps.find.outputs.region }}
+        output-credentials: true
+        # Later steps get the registry login only, not these credentials.
+        output-env-credentials: false
+    - name: Get a registry login
+      id: token
+      if: steps.find.outputs.domain
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ steps.aws.outputs.aws-access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ steps.aws.outputs.aws-secret-access-key }}
+        AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
+        DOMAIN: ${{ steps.find.outputs.domain }}
+        OWNER: ${{ steps.find.outputs.owner }}
+        REGION: ${{ steps.find.outputs.region }}
+      run: bash "$GITHUB_ACTION_PATH/registry.sh" token

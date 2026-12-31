@@ -192,6 +192,9 @@ jobs:
         run: |
           echo Hello, world!
           echo github ref: ${{ github.ref }}
+      - name: Sign in to the package registry
+        id: registry
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -201,7 +204,7 @@ jobs:
           uv pip install .
           uv sync
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       # x86 runners cannot run the ARM64 containers that build Lambda packages.
       # Best effort: most deploys do not need this, so a failure here must not
       # block them. Native ARM64 runners skip it.
@@ -232,7 +235,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ inputs.aws_role_arn && steps.aws.outputs.aws-secret-access-key || secrets.aws_secret }}
           AWS_SESSION_TOKEN: ${{ steps.aws.outputs.aws-session-token }}
           AWS_DEFAULT_REGION: ${{ inputs.aws_region }}
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       - name: Compose Slack commit summary
         if: always()
         env:

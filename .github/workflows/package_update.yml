@@ -73,11 +73,10 @@ on:
       OP_SERVICE_ACCOUNT_TOKEN:
         required: false
 
-# Opens an automated PR; needs write on contents + pull-requests.
-permissions:
-  contents: write
-  pull-requests: write
-
+# package-update opens an automated PR, so its caller must grant write on contents
+# and pull-requests. It takes the caller's permissions, because requesting
+# id-token: write here would stop every caller that does not grant it. Projects
+# that install from CodeArtifact must grant that too.
 jobs:
   # Prefer the self-hosted runner but never block on it: with a
   # runner_admin_token, fetch all registered runners and route to the
@@ -93,6 +92,7 @@ jobs:
     name: Pick runner
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions: {}
     outputs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
     steps:
@@ -213,6 +213,9 @@ jobs:
           fetch .pre-commit-config.yaml
           fetch common.mk
           mv "$RUNNER_TEMP/.pre-commit-config.yaml" "$RUNNER_TEMP/common.mk" .
+      - name: Sign in to the package registry
+        id: registry
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       # Before the upgrade, so the lock is made from the new pins. A failure
       # leaves the pins as they are and never blocks the update.
       - name: Update private pins
@@ -229,7 +232,7 @@ jobs:
             https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.github/scripts/bump_private_pins.py
           uv run --no-project "$RUNNER_TEMP/bump_private_pins.py" --summary "$RUNNER_TEMP/private-pins.md"
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       - name: install package
         id: upgrade
         run: |
@@ -243,7 +246,7 @@ jobs:
           uv venv
           uv lock --upgrade
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
       - name: Init PR body
         env:
           UPDATE_PRIVATE_PINS: ${{ inputs.update_private_pins }}
@@ -280,7 +283,7 @@ jobs:
           { echo; cat "$RUNNER_TEMP/pin-review.md"; } >> "$RUNNER_TEMP/pr-body.md"
           cat "$RUNNER_TEMP/pin-review.md" >> "$GITHUB_STEP_SUMMARY"
         env:
-          REGISTRY_AUTH: ${{ secrets.pipy_registry_auth }}
+          REGISTRY_AUTH: ${{ steps.registry.outputs.auth || secrets.pipy_registry_auth }}
           PIN_TEST_COMMAND: ${{ inputs.pin_review_test_command }}
           PIN_REFRESH: ${{ inputs.pin_review_refresh }}
       - name: format code
