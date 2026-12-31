@@ -393,7 +393,7 @@ jobs:
           UV_PYTHON: ${{ inputs.python_version }}
       - name: Sign in to the package registry
         id: registry
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -633,7 +633,7 @@ jobs:
           environment-id: ${{ secrets.OP_ENVIRONMENT_ID || vars.OP_ENVIRONMENT_ID }}
       - name: Sign in to the package registry
         id: registry
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
@@ -684,7 +684,7 @@ jobs:
       - name: Sign in to publish to CodeArtifact
         id: publish-registry
         if: inputs.pypi_release && steps.registry.outputs.auth && needs.release-please.outputs.release_created == 'true'
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
         with:
           role-arn: ${{ inputs.aws_role_arn }}
       # Projects that have moved publish the same files to both registries,

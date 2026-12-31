@@ -215,7 +215,7 @@ jobs:
           mv "$RUNNER_TEMP/.pre-commit-config.yaml" "$RUNNER_TEMP/common.mk" .
       - name: Sign in to the package registry
         id: registry
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       # Before the upgrade, so the lock is made from the new pins. A failure
       # leaves the pins as they are and never blocks the update.
       - name: Update private pins

@@ -194,7 +194,7 @@ jobs:
           echo github ref: ${{ github.ref }}
       - name: Sign in to the package registry
         id: registry
-        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@feat/codeartifact
+        uses: tryagainconcepts/reusable-github-workflows/.github/actions/registry-login@main
       - name: install package
         run: |
           IFS=":" read -r USERNAME PASSWORD <<< "$REGISTRY_AUTH"
