@@ -17,9 +17,13 @@ format: ## Format and apply configured pre-commit fixes.
 	# (bounded); the final pass then only fails on issues hooks cannot auto-fix.
 	@for i in 1 2 3 4 5; do \
 		echo "pre-commit pass $$i"; \
-		if uvx pre-commit run --all-files; then exit 0; fi; \
+		if uvx --python $(PRE_COMMIT_PYTHON) pre-commit run --all-files; then exit 0; fi; \
 	done; \
 	echo "pre-commit still reports issues after 5 passes"; exit 1
+
+# Hooks that read our code need a Python at least as new as its syntax. Without
+# this, uvx can pick an older one and "debug statements" fails on valid code.
+PRE_COMMIT_PYTHON ?= 3.14
 
 # Keep the ruff pin in sync with the ruff-pre-commit rev in
 # .pre-commit-config.yaml; an unpinned uvx ruff resolves to whatever is
@@ -28,7 +32,7 @@ RUFF_VERSION := 0.16.3
 
 lint: ## Run Ruff and all configured pre-commit checks.
 	uvx ruff@$(RUFF_VERSION) check .
-	uvx pre-commit run --all-files
+	uvx --python $(PRE_COMMIT_PYTHON) pre-commit run --all-files
 
 test: lint test-only ## Run lint, then the test suite.
 
@@ -68,7 +72,7 @@ config-test: ## Install locked dependencies with all extras.
 config-develop: config-test ## Install development tools, hooks, and the latest shared config.
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.pre-commit-config.yaml
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/common.mk
-	uvx pre-commit install --hook-type pre-commit --hook-type pre-push
+	uvx --python $(PRE_COMMIT_PYTHON) pre-commit install --hook-type pre-commit --hook-type pre-push
 
 upgrade-packages: ## Upgrade the lockfile and publish the automation branch.
 	uv lock --upgrade
