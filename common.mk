@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help format lint test test-only pin-check clean clean-build clean-pyc config config-test config-develop release-s3 upgrade-packages
+.PHONY: help format lint test test-only pin-check clean clean-build clean-pyc config config-test config-develop upgrade-packages
 
 help: ## Show available targets.
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z0-9_-]+:.*## / {printf "%-24s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -69,10 +69,6 @@ config-develop: config-test ## Install development tools, hooks, and the latest 
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/.pre-commit-config.yaml
 	curl -sSfO https://raw.githubusercontent.com/tryagainconcepts/reusable-github-workflows/main/common.mk
 	uvx pre-commit install --hook-type pre-commit --hook-type pre-push
-
-release-s3: clean ## Build and upload the package to the private S3 index.
-	uv build
-	uvx --from s3pypi s3pypi --verbose upload dist/* --bucket pipy.detalytics.com --put-root-index
 
 upgrade-packages: ## Upgrade the lockfile and publish the automation branch.
 	uv lock --upgrade
