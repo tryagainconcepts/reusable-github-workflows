@@ -23,7 +23,7 @@ format: ## Format and apply configured pre-commit fixes.
 
 # Hooks that read our code need a Python at least as new as its syntax. Without
 # this, uvx can pick an older one and "debug statements" fails on valid code.
-PRE_COMMIT_PYTHON ?= 3.14
+PRE_COMMIT_PYTHON := 3.14
 
 # Keep the ruff pin in sync with the ruff-pre-commit rev in
 # .pre-commit-config.yaml; an unpinned uvx ruff resolves to whatever is
